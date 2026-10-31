@@ -32,7 +32,8 @@ func _ready() -> void:
 	_map = _make_map()
 	_controller = EditorController.new(_map, _registry)
 	_controller.hovered_changed.connect(_on_hovered_changed)
-	_controller.selected_changed.connect(_on_selected_changed)
+	_controller.selection_changed.connect(_on_selection_changed)
+	_controller.selection_preview_changed.connect(_highlight.set_preview)
 	_camera.view_changed.connect(_on_view_changed)
 	_settings_panel.settings_applied.connect(rebuild_map)
 	_settings_panel.set_settings(map_width, map_height, orientation, hex_size)
@@ -68,7 +69,7 @@ func _show_map() -> void:
 	_terrain_renderer.set_map(_map, _registry)
 	_renderer.set_map(grid, layout)
 	_highlight.layout = layout
-	_highlight.queue_redraw()
+	_on_selection_changed()
 	_status_bar.set_map_info(grid.width, grid.height, layout.orientation)
 	_camera.map_rect = _renderer.get_map_rect()
 	_camera.fit_to_map()
@@ -115,7 +116,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(MapCamera.ACTION_PRIMARY):
 		# Clicking the map takes keyboard focus away from panel fields so shortcuts work.
 		get_viewport().gui_release_focus()
-		_controller.primary_pressed(_mouse_map_position())
+		_controller.primary_pressed(_mouse_map_position(), _held_select_mode())
+	elif event.is_action_pressed(TerrainPalette.ACTION_SELECTION_CLEAR, false, true):
+		_controller.clear_selection()
 	elif event.is_action_pressed(ACTION_REDO, false, true):
 		_controller.redo()
 	elif event.is_action_pressed(ACTION_UNDO, false, true):
@@ -126,6 +129,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		_controller.active_tool = tool as EditorController.Tool
 	get_viewport().set_input_as_handled()
+
+
+## Returns how a Select-tool click combines with the selection, from the modifiers held.
+func _held_select_mode() -> HexSelection.Mode:
+	if Input.is_action_pressed(TerrainPalette.ACTION_SELECTION_SUBTRACT):
+		return HexSelection.Mode.SUBTRACT
+	if Input.is_action_pressed(TerrainPalette.ACTION_SELECTION_ADD):
+		return HexSelection.Mode.ADD
+	return HexSelection.Mode.REPLACE
 
 
 ## Returns the tool whose shortcut [param event] presses, or -1.
@@ -150,9 +162,10 @@ func _on_hovered_changed(hex: Vector2i, inside: bool) -> void:
 	_status_bar.set_hover(hex, inside)
 
 
-func _on_selected_changed(hex: Vector2i, has_selection: bool) -> void:
-	_highlight.set_selected(hex, has_selection)
-	_status_bar.set_selected(hex, has_selection)
+func _on_selection_changed() -> void:
+	var selection: HexSelection = _controller.selection
+	_highlight.set_selection(selection)
+	_status_bar.set_selection(selection.size(), selection.first())
 
 
 func _refresh_layers() -> void:

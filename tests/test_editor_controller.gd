@@ -44,8 +44,7 @@ func test_click_selects_hex_in_both_orientations() -> void:
 		var controller := _make(orientation)
 		for hex: Vector2i in controller.grid.cells():
 			controller.select_at(controller.layout.hex_to_pixel(hex) + Vector2(4.0, -3.0))
-			assert_true(controller.has_selection)
-			assert_eq(controller.selected_hex, hex)
+			assert_eq(controller.selection.hexes(), [hex] as Array[Vector2i])
 
 
 func test_click_off_map_clears_selection() -> void:
@@ -54,7 +53,7 @@ func test_click_off_map_clears_selection() -> void:
 	watch_signals(controller)
 	controller.select_at(controller.layout.hex_to_pixel(Vector2i(50, 50)))
 	assert_false(controller.has_selection)
-	assert_signal_emitted_with_parameters(controller, "selected_changed", [Vector2i(1, 1), false])
+	assert_signal_emit_count(controller, "selection_changed", 1)
 
 
 func test_reselecting_same_hex_does_not_emit() -> void:
@@ -62,7 +61,7 @@ func test_reselecting_same_hex_does_not_emit() -> void:
 	controller.select(Vector2i(1, 1))
 	watch_signals(controller)
 	controller.select(Vector2i(1, 1))
-	assert_signal_not_emitted(controller, "selected_changed")
+	assert_signal_not_emitted(controller, "selection_changed")
 
 
 func test_select_outside_map_is_ignored() -> void:
@@ -79,7 +78,7 @@ func test_set_map_clears_hover_and_selection() -> void:
 	var map := MapData.create_default(HexGrid.new(3, 3), HexLayout.new(HexLayout.HexOrientation.FLAT_TOP))
 	controller.set_map(map)
 	assert_signal_emitted_with_parameters(controller, "hovered_changed", [Vector2i(1, 1), false])
-	assert_signal_emitted_with_parameters(controller, "selected_changed", [Vector2i(2, 2), false])
+	assert_signal_emitted(controller, "selection_changed")
 	assert_false(controller.is_hovering)
 	assert_false(controller.has_selection)
 	assert_eq(controller.map, map)

@@ -32,9 +32,15 @@ func set_hover(hex: Vector2i, inside: bool) -> void:
 	_hover_label.text = "Hex: %s" % (format_hex(hex) if inside else NO_HEX_TEXT)
 
 
-## Shows the selected hex, or a dash when nothing is selected.
-func set_selected(hex: Vector2i, has_selection: bool) -> void:
-	_selected_label.text = "Selected: %s" % (format_hex(hex) if has_selection else NO_HEX_TEXT)
+## Shows the selection: a dash when empty, the hex when [param count] is 1 (pass it as
+## [param hex]), otherwise the number of hexes.
+func set_selection(count: int, hex: Vector2i) -> void:
+	var text: String = NO_HEX_TEXT
+	if count == 1:
+		text = format_hex(hex)
+	elif count > 1:
+		text = "%d hexes" % count
+	_selected_label.text = "Selected: %s" % text
 
 
 ## Shows the active layer's name, flagged if it is hidden or locked (paint and erase

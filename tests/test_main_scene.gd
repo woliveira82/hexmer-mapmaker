@@ -30,7 +30,7 @@ func test_click_identifies_hex_in_status_bar() -> void:
 		var status: StatusBar = main.get_node("UI/StatusBar")
 		for hex: Vector2i in [Vector2i(0, 0), Vector2i(10, 20), HexCoordinates.even_r_to_axial(Vector2i(99, 99))]:
 			controller.select_at(controller.layout.hex_to_pixel(hex))
-			assert_eq(controller.selected_hex, hex)
+			assert_eq(controller.selection.first(), hex)
 			assert_string_contains(status.get_texts()[1], StatusBar.format_hex(hex))
 
 
@@ -199,3 +199,24 @@ func test_rebuild_refreshes_layer_panel() -> void:
 	assert_eq(panel.get_active_layer_id(), map.get_layers()[0].id)
 	map.add_layer("Extra")
 	assert_eq(panel.get_shown_layer_ids().size(), 7, "panel watches the new map")
+
+
+func test_selection_modifiers_escape_and_status() -> void:
+	var main := _make_main(HexLayout.HexOrientation.POINTY_TOP)
+	var controller: EditorController = main.get("_controller")
+	var status: StatusBar = main.get_node("UI/StatusBar")
+	assert_eq(main._held_select_mode(), HexSelection.Mode.REPLACE)
+	Input.action_press(TerrainPalette.ACTION_SELECTION_ADD)
+	assert_eq(main._held_select_mode(), HexSelection.Mode.ADD)
+	Input.action_press(TerrainPalette.ACTION_SELECTION_SUBTRACT)
+	assert_eq(main._held_select_mode(), HexSelection.Mode.SUBTRACT, "Ctrl wins over Shift")
+	Input.action_release(TerrainPalette.ACTION_SELECTION_ADD)
+	Input.action_release(TerrainPalette.ACTION_SELECTION_SUBTRACT)
+	controller.select_rect(Vector2i(0, 0), Vector2i(3, 0), HexSelection.Mode.REPLACE)
+	assert_string_contains(status.get_texts()[1], "4 hexes")
+	var highlight: HexHighlight = main.get_node("HexHighlight")
+	assert_gt(highlight.get_segment_counts().x, 0)
+	main._unhandled_input(_key(KEY_ESCAPE))
+	assert_false(controller.has_selection)
+	assert_eq(highlight.get_segment_counts().x, 0)
+	assert_string_contains(status.get_texts()[1], StatusBar.NO_HEX_TEXT)

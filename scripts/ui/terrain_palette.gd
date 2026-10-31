@@ -15,6 +15,10 @@ signal redo_requested
 const ICON_SIZE: Vector2i = Vector2i(32, 32)
 const ACTION_UNDO: StringName = &"edit_undo"
 const ACTION_REDO: StringName = &"edit_redo"
+## Held while clicking or dragging with the Select tool: add to / remove from the selection.
+const ACTION_SELECTION_ADD: StringName = &"selection_add"
+const ACTION_SELECTION_SUBTRACT: StringName = &"selection_subtract"
+const ACTION_SELECTION_CLEAR: StringName = &"selection_clear"
 const TOOL_ACTIONS: Dictionary[EditorController.Tool, StringName] = {
 	EditorController.Tool.SELECT: &"tool_select",
 	EditorController.Tool.PAINT: &"tool_paint",
@@ -49,6 +53,9 @@ func _ready() -> void:
 		button.button_group = group
 		button.tooltip_text = _with_shortcut(button.text, TOOL_ACTIONS[tool])
 		button.pressed.connect(tool_selected.emit.bind(tool))
+	%SelectButton.tooltip_text += "\nClick a hex or drag a rectangle.\n%s: add  ·  %s: remove  ·  %s: clear" % [
+		shortcut_text(ACTION_SELECTION_ADD), shortcut_text(ACTION_SELECTION_SUBTRACT), shortcut_text(ACTION_SELECTION_CLEAR),
+	]
 	_undo_button.pressed.connect(undo_requested.emit)
 	_redo_button.pressed.connect(redo_requested.emit)
 	_terrain_list.fixed_icon_size = ICON_SIZE

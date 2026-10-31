@@ -114,8 +114,22 @@
     not applicable. Rebuilt from `MapData.layers_changed`, so it follows undo/redo.
   - Status bar shows the active layer, flagged "(hidden)" / "(locked)".
   - `main.tscn`: Map settings and Layers panels now sit in `UI/RightColumn`.
-- [ ] Manual check in the Windows editor (step 5).
-- [ ] Step 6: selection tool (single, group, rectangle), then fill.
+- [x] Manual check in the Windows editor (step 5): validated.
+- [x] Step 6a: selection tool, 158 tests green
+  - `HexSelection` (`scripts/core/`): set of axial hexes; `apply(hexes, mode)` with
+    REPLACE / ADD / SUBTRACT; `offset_rect_between()` (even-r, inclusive); `outline()` draws
+    only edges whose neighbour isn't selected (groups and holes work);
+    `offset_rect_outline()` visits only the rectangle's border, for cheap drag previews.
+  - `EditorController.selection` replaces `selected_hex`; signals `selection_changed` and
+    `selection_preview_changed(rect, mode, active)`. Select tool: click = one hex, drag =
+    even-r rectangle (clipped to the map, applied on release), off-map click clears.
+    Switching tool mid-drag applies the drag; clearing cancels it. Selection is view state
+    (not undoable) and survives painting; replaced maps start with none.
+  - InputMap: `selection_add` Shift, `selection_subtract` Ctrl (wins if both held),
+    `selection_clear` Escape. The Select button's tooltip lists them.
+  - `HexHighlight` draws the selection outline and the drag rectangle (red when
+    subtracting) as precomputed `draw_multiline` segments. Status bar: "Selected: N hexes".
+- [ ] Step 6b: fill tool.
 - [x] Placeholder sprites: 64 × 64 PNGs, two variants per starter terrain, in
   `resources/sprite_packs/placeholder/`, linked as `variants` in each terrain `.tres`.
   Generated deterministically by `tools/generate_placeholder_sprites.gd`
@@ -136,6 +150,9 @@
   bar's "(hidden)" / "(locked)" flag.
 - The grid overlay is not a row in the layer panel (spec lists it as a layer); it is always shown.
 - Layers can only be reordered with Up/Down; no drag-and-drop yet.
+- Selecting a whole 1000 × 1000 map takes ~1.6 s (headless: ~0.5 s building the set,
+  ~1.1 s outlining). 300 × 300: ~0.13 s. The drag preview stays fast (~20 ms) at any size.
+- No "select all" or "invert selection" yet; nothing uses the selection until fill.
 - Large maps: Apply on 1000 × 1000 takes ~2.8 s (headless: ~1.6 s building, ~1.2 s first
   draw); 300 × 300 ~0.25 s. The remaining cost is the base-layer fill (~0.7 s, one
   dictionary entry per hex), chunk setup (~0.9 s for both renderers) and the first

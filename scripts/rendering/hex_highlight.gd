@@ -1,10 +1,13 @@
 class_name HexHighlight
 extends Node2D
-## Draws the hover and selection outlines on top of the grid.
+## Draws the hover outline, the selection's outline and the rectangle being dragged, on top
+## of the grid. Outlines are precomputed segment arrays drawn with one draw_multiline each.
 ## Line width is given in screen pixels and stays constant across zoom levels.
 
 @export var hover_color: Color = Color(1.0, 1.0, 1.0, 0.7)
 @export var selected_color: Color = Color(1.0, 0.75, 0.2)
+## Outline of a drag rectangle that will be removed from the selection.
+@export var subtract_color: Color = Color(1.0, 0.35, 0.3)
 ## Outline width in screen pixels.
 @export var line_width_px: float = 2.0
 
@@ -13,8 +16,9 @@ var layout: HexLayout
 
 var _hover_hex: Vector2i
 var _show_hover: bool = false
-var _selected_hex: Vector2i
-var _show_selected: bool = false
+var _selection_segments := PackedVector2Array()
+var _preview_segments := PackedVector2Array()
+var _preview_color: Color
 var _zoom: float = 1.0
 
 
@@ -25,11 +29,24 @@ func set_hover(hex: Vector2i, visible_on_map: bool) -> void:
 	queue_redraw()
 
 
-## Shows or hides the selection outline on [param hex].
-func set_selected(hex: Vector2i, visible_on_map: bool) -> void:
-	_selected_hex = hex
-	_show_selected = visible_on_map
+## Outlines [param selection] (recomputed now, not every frame).
+func set_selection(selection: HexSelection) -> void:
+	_selection_segments = selection.outline(layout) if layout != null else PackedVector2Array()
 	queue_redraw()
+
+
+## Outlines the even-r offset [param rect] being dragged, or hides it when [param active]
+## is false. Subtracting drags use [member subtract_color].
+func set_preview(rect: Rect2i, mode: HexSelection.Mode, active: bool) -> void:
+	_preview_segments = HexSelection.offset_rect_outline(rect, layout) if active and layout != null else PackedVector2Array()
+	_preview_color = subtract_color if mode == HexSelection.Mode.SUBTRACT else selected_color
+	queue_redraw()
+
+
+## Returns the number of outline segments drawn for the selection and the drag preview.
+func get_segment_counts() -> Vector2i:
+	@warning_ignore("integer_division")
+	return Vector2i(_selection_segments.size() / 2, _preview_segments.size() / 2)
 
 
 ## Tells the highlight the camera zoom so line width stays constant on screen.
@@ -42,10 +59,12 @@ func _draw() -> void:
 	if layout == null:
 		return
 	var width: float = line_width_px / _zoom
-	if _show_hover and not (_show_selected and _hover_hex == _selected_hex):
+	if _show_hover:
 		_draw_outline(_hover_hex, hover_color, width)
-	if _show_selected:
-		_draw_outline(_selected_hex, selected_color, width)
+	if not _selection_segments.is_empty():
+		draw_multiline(_selection_segments, selected_color, width)
+	if not _preview_segments.is_empty():
+		draw_multiline(_preview_segments, _preview_color, width)
 
 
 func _draw_outline(hex: Vector2i, color: Color, width: float) -> void:

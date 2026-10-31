@@ -15,7 +15,7 @@ func test_fields_update() -> void:
 	var bar: StatusBar = StatusBarScene.instantiate()
 	add_child_autofree(bar)
 	bar.set_hover(Vector2i(3, -1), true)
-	bar.set_selected(Vector2i.ZERO, false)
+	bar.set_selection(0, Vector2i.ZERO)
 	bar.set_map_info(100, 80, HexLayout.HexOrientation.FLAT_TOP)
 	bar.set_zoom(0.5)
 	var texts: PackedStringArray = bar.get_texts()
@@ -35,3 +35,12 @@ func test_active_layer_flags() -> void:
 	assert_eq(bar.get_texts()[2], "Layer: Roads")
 	bar.set_active_layer("Roads", false, true)
 	assert_eq(bar.get_texts()[2], "Layer: Roads (hidden, locked)")
+
+
+func test_selection_text() -> void:
+	var bar: StatusBar = StatusBarScene.instantiate()
+	add_child_autofree(bar)
+	bar.set_selection(1, Vector2i(2, 0))
+	assert_string_contains(bar.get_texts()[1], StatusBar.format_hex(Vector2i(2, 0)))
+	bar.set_selection(12, Vector2i.ZERO)
+	assert_eq(bar.get_texts()[1], "Selected: 12 hexes")

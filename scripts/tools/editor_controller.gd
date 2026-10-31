@@ -8,8 +8,12 @@ enum Tool { SELECT, PAINT, ERASE }
 
 ## Emitted when the hovered hex changes. [param inside] is false when off the map.
 signal hovered_changed(hex: Vector2i, inside: bool)
-## Emitted when the selection changes. [param has_selection] is false when cleared.
-signal selected_changed(hex: Vector2i, has_selection: bool)
+## Emitted when the selection changes.
+signal selection_changed
+## Emitted while a selection drag is in progress: the even-r offset rectangle being dragged
+## (clipped to the map) and how it will combine with the selection. Emitted once more with
+## [param active] false when the drag ends.
+signal selection_preview_changed(rect: Rect2i, mode: HexSelection.Mode, active: bool)
 ## Emitted when the active tool changes.
 signal tool_changed(tool: Tool)
 ## Emitted when the terrain used by the paint tool changes.
@@ -34,14 +38,18 @@ var layout: HexLayout:
 
 var hovered_hex: Vector2i
 var is_hovering: bool = false
-var selected_hex: Vector2i
-var has_selection: bool = false
+## Selected hexes. View state: not part of the undo history; cleared when the map is replaced.
+var selection := HexSelection.new()
+var has_selection: bool:
+	get:
+		return not selection.is_empty()
 
 var active_tool: Tool = Tool.SELECT:
 	set(value):
 		if value == active_tool:
 			return
 		end_stroke()
+		finish_selection_drag()
 		active_tool = value
 		tool_changed.emit(value)
 var active_terrain: StringName:
@@ -63,6 +71,10 @@ var active_layer_id: int = -1:
 var _stroke: SetCellsCommand
 var _stroke_hexes: Dictionary[Vector2i, bool] = {}
 var _last_stroke_hex: Vector2i
+var _select_dragging: bool = false
+var _select_from: Vector2i
+var _select_to: Vector2i
+var _select_mode: HexSelection.Mode = HexSelection.Mode.REPLACE
 ## Last known stack index of the active layer, to pick a neighbour if it is deleted.
 var _active_layer_index: int = -1
 
@@ -112,7 +124,7 @@ func clear_hover() -> void:
 	hovered_changed.emit(hovered_hex, false)
 
 
-## Selects the hex at a map-space position, or clears the selection if it is off the map.
+## Selects only the hex at a map-space position, or clears the selection if it is off the map.
 func select_at(map_position: Vector2) -> void:
 	var hex: Vector2i = layout.pixel_to_hex(map_position)
 	if grid.contains(hex):
@@ -121,31 +133,57 @@ func select_at(map_position: Vector2) -> void:
 		clear_selection()
 
 
-## Selects [param hex]. Hexes outside the map are ignored.
+## Selects only [param hex]. Hexes outside the map are ignored.
 func select(hex: Vector2i) -> void:
-	if not grid.contains(hex) or (has_selection and hex == selected_hex):
+	if not grid.contains(hex):
 		return
-	selected_hex = hex
-	has_selection = true
-	selected_changed.emit(hex, true)
+	var hexes: Array[Vector2i] = [hex]
+	if selection.apply(hexes, HexSelection.Mode.REPLACE):
+		selection_changed.emit()
 
 
-## Clears the selection.
+## Combines the hexes of the even-r rectangle spanned by [param from_hex] and [param to_hex]
+## (clipped to the map) with the selection according to [param mode].
+func select_rect(from_hex: Vector2i, to_hex: Vector2i, mode: HexSelection.Mode) -> void:
+	var hexes: Array[Vector2i] = grid.cells_in_offset_rect(HexSelection.offset_rect_between(from_hex, to_hex))
+	if selection.apply(hexes, mode):
+		selection_changed.emit()
+
+
+## Clears the selection, cancelling any selection drag.
 func clear_selection() -> void:
-	if not has_selection:
+	_cancel_selection_drag()
+	if selection.clear():
+		selection_changed.emit()
+
+
+## Returns true while a selection rectangle is being dragged.
+func is_selecting() -> bool:
+	return _select_dragging
+
+
+## Ends a selection drag, applying its rectangle to the selection.
+func finish_selection_drag() -> void:
+	if not _select_dragging:
 		return
-	has_selection = false
-	selected_changed.emit(selected_hex, false)
+	_cancel_selection_drag()
+	select_rect(_select_from, _select_to, _select_mode)
 
 
 # --- Primary button (tools) -----------------------------------------------------------------
 
 ## Handles a primary-button press at a map-space position with the active tool.
-func primary_pressed(map_position: Vector2) -> void:
+## [param select_mode] says how a Select-tool click or drag combines with the selection.
+func primary_pressed(map_position: Vector2, select_mode: HexSelection.Mode = HexSelection.Mode.REPLACE) -> void:
 	var hex: Vector2i = layout.pixel_to_hex(map_position)
 	match active_tool:
 		Tool.SELECT:
-			select_at(map_position)
+			finish_selection_drag()
+			_select_dragging = true
+			_select_from = hex
+			_select_to = hex
+			_select_mode = select_mode
+			_emit_selection_preview()
 		Tool.PAINT, Tool.ERASE:
 			end_stroke()
 			if not can_edit_active_layer():
@@ -158,9 +196,14 @@ func primary_pressed(map_position: Vector2) -> void:
 ## Continues a stroke to a map-space position. Fills in every hex between the previous
 ## and current positions so fast drags leave no gaps.
 func primary_dragged(map_position: Vector2) -> void:
+	var hex: Vector2i = layout.pixel_to_hex(map_position)
+	if _select_dragging:
+		if hex != _select_to:
+			_select_to = hex
+			_emit_selection_preview()
+		return
 	if _stroke == null:
 		return
-	var hex: Vector2i = layout.pixel_to_hex(map_position)
 	if hex == _last_stroke_hex:
 		return
 	var path: Array[Vector2i] = HexCoordinates.line(_last_stroke_hex, hex)
@@ -169,9 +212,10 @@ func primary_dragged(map_position: Vector2) -> void:
 	_last_stroke_hex = hex
 
 
-## Ends the current stroke and records it as one undo step.
+## Ends the current stroke (recording it as one undo step) or selection drag.
 func primary_released() -> void:
 	end_stroke()
+	finish_selection_drag()
 
 
 ## Returns true while a paint or erase stroke is in progress.
@@ -264,6 +308,18 @@ func redo() -> bool:
 
 
 # --- Internals ------------------------------------------------------------------------------
+
+func _emit_selection_preview() -> void:
+	var rect: Rect2i = HexSelection.offset_rect_between(_select_from, _select_to)
+	selection_preview_changed.emit(rect.intersection(Rect2i(0, 0, grid.width, grid.height)), _select_mode, true)
+
+
+func _cancel_selection_drag() -> void:
+	if not _select_dragging:
+		return
+	_select_dragging = false
+	selection_preview_changed.emit(Rect2i(), _select_mode, false)
+
 
 func _stroke_hex(hex: Vector2i) -> void:
 	if _stroke_hexes.has(hex):

@@ -5,7 +5,7 @@
 [node name="TerrainPalette" type="PanelContainer"]
 offset_left = 8.0
 offset_top = 8.0
-offset_right = 208.0
+offset_right = 248.0
 script = ExtResource("1_palette")
 
 [node name="Margin" type="MarginContainer" parent="."]
@@ -39,6 +39,13 @@ layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
 text = "Paint"
+
+[node name="FillButton" type="Button" parent="Margin/Rows/Tools"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+text = "Fill"
 
 [node name="EraseButton" type="Button" parent="Margin/Rows/Tools"]
 unique_name_in_owner = true

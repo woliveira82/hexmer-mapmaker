@@ -129,7 +129,17 @@
     `selection_clear` Escape. The Select button's tooltip lists them.
   - `HexHighlight` draws the selection outline and the drag rectangle (red when
     subtracting) as precomputed `draw_multiline` segments. Status bar: "Selected: N hexes".
-- [ ] Step 6b: fill tool.
+- [x] Step 6b: fill tool, 168 tests green
+  - `FillTool` (`scripts/tools/fill_tool.gd`): `region()` is a breadth-first flood fill over
+    shared edges on one layer, matching terrain ID (empty matches empty, variants ignored),
+    bounded by the map and by the selection when there is one. `fill()` builds one
+    `SetCellsCommand` ("Fill N hexes") with a random sprite variant per hex.
+  - `EditorController.Tool.FILL` / `fill_at()`: active layer only; nothing on hidden or locked
+    layers, on clicks outside a non-empty selection, or when the region already has the
+    active terrain. One undo step.
+  - Palette: Fill button (panel widened to 240 px); InputMap `tool_fill` G. Picking a terrain
+    keeps Fill active (switches to Paint from Select/Erase as before).
+- [ ] Manual check in the Windows editor (step 6: selection + fill).
 - [x] Placeholder sprites: 64 × 64 PNGs, two variants per starter terrain, in
   `resources/sprite_packs/placeholder/`, linked as `variants` in each terrain `.tres`.
   Generated deterministically by `tools/generate_placeholder_sprites.gd`
@@ -152,7 +162,12 @@
 - Layers can only be reordered with Up/Down; no drag-and-drop yet.
 - Selecting a whole 1000 × 1000 map takes ~1.6 s (headless: ~0.5 s building the set,
   ~1.1 s outlining). 300 × 300: ~0.13 s. The drag preview stays fast (~20 ms) at any size.
-- No "select all" or "invert selection" yet; nothing uses the selection until fill.
+- No "select all" or "invert selection" yet.
+- Fill on huge regions is slow: the whole 1000 × 1000 base layer takes ~7.4 s (headless:
+  ~3 s region search, ~1.5 s building the command, ~1.7 s writing cells, ~0.5 s redraw);
+  undo ~2.2 s. 300 × 300: ~0.6 s. The cost is per-hex Dictionary storage in `MapLayer`;
+  dense per-layer arrays (indexed by offset) would speed up fill, selection and
+  `fill_layer()` alike — candidate refactor before Milestone 3.
 - Large maps: Apply on 1000 × 1000 takes ~2.8 s (headless: ~1.6 s building, ~1.2 s first
   draw); 300 × 300 ~0.25 s. The remaining cost is the base-layer fill (~0.7 s, one
   dictionary entry per hex), chunk setup (~0.9 s for both renderers) and the first

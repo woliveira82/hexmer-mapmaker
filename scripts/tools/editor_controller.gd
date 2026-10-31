@@ -4,7 +4,7 @@ extends RefCounted
 ## tool, layer and terrain, and the undo history. Works in map-space positions; converting
 ## from screen space is the view's job.
 
-enum Tool { SELECT, PAINT, ERASE }
+enum Tool { SELECT, PAINT, ERASE, FILL }
 
 ## Emitted when the hovered hex changes. [param inside] is false when off the map.
 signal hovered_changed(hex: Vector2i, inside: bool)
@@ -184,6 +184,9 @@ func primary_pressed(map_position: Vector2, select_mode: HexSelection.Mode = Hex
 			_select_to = hex
 			_select_mode = select_mode
 			_emit_selection_preview()
+		Tool.FILL:
+			end_stroke()
+			fill_at(hex)
 		Tool.PAINT, Tool.ERASE:
 			end_stroke()
 			if not can_edit_active_layer():
@@ -210,6 +213,18 @@ func primary_dragged(map_position: Vector2) -> void:
 	for i: int in range(1, path.size()):
 		_stroke_hex(path[i])
 	_last_stroke_hex = hex
+
+
+## Fills the connected region of matching terrain around [param hex] on the active layer
+## with the active terrain, kept inside the selection if there is one. One undo step.
+## Returns true if anything changed.
+func fill_at(hex: Vector2i) -> bool:
+	if not can_edit_active_layer():
+		return false
+	var command: SetCellsCommand = FillTool.fill(
+		map, active_layer_id, hex, active_terrain, _variant_count(), rng, selection
+	)
+	return undo_stack.execute(command)
 
 
 ## Ends the current stroke (recording it as one undo step) or selection drag.
@@ -341,9 +356,13 @@ func _stroke_hex(hex: Vector2i) -> void:
 
 
 func _pick_variant() -> int:
-	var definition: TerrainDefinition = registry.get_definition(active_terrain)
-	var count: int = definition.variants.size() if definition != null else 0
+	var count: int = _variant_count()
 	return rng.randi_range(0, count - 1) if count > 1 else 0
+
+
+func _variant_count() -> int:
+	var definition: TerrainDefinition = registry.get_definition(active_terrain)
+	return definition.variants.size() if definition != null else 0
 
 
 func _stroke_name() -> String:

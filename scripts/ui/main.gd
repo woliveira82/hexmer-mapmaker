@@ -188,7 +188,9 @@ func _show_active_layer() -> void:
 
 func _on_terrain_selected(terrain_id: StringName) -> void:
 	_controller.active_terrain = terrain_id
-	_controller.active_tool = EditorController.Tool.PAINT
+	# Picking a terrain means "paint with it", unless a terrain tool is already active.
+	if _controller.active_tool != EditorController.Tool.FILL:
+		_controller.active_tool = EditorController.Tool.PAINT
 
 
 func _on_undo_stack_changed() -> void:

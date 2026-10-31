@@ -220,3 +220,15 @@ func test_selection_modifiers_escape_and_status() -> void:
 	assert_false(controller.has_selection)
 	assert_eq(highlight.get_segment_counts().x, 0)
 	assert_string_contains(status.get_texts()[1], StatusBar.NO_HEX_TEXT)
+
+
+func test_fill_shortcut_and_palette() -> void:
+	var main := _make_main(HexLayout.HexOrientation.POINTY_TOP)
+	var controller: EditorController = main.get("_controller")
+	var palette: TerrainPalette = main.get_node("UI/TerrainPalette")
+	main._unhandled_input(_key(KEY_G))
+	assert_eq(controller.active_tool, EditorController.Tool.FILL)
+	assert_eq(palette.get_shown_tool(), EditorController.Tool.FILL)
+	palette.terrain_selected.emit(&"water")
+	assert_eq(controller.active_tool, EditorController.Tool.FILL, "picking a terrain keeps Fill")
+	assert_string_starts_with(palette.get_tool_button(EditorController.Tool.FILL).tooltip_text, "Fill (G)")

@@ -140,6 +140,12 @@
   - Palette: Fill button (panel widened to 240 px); InputMap `tool_fill` G. Picking a terrain
     keeps Fill active (switches to Paint from Select/Erase as before).
 - [ ] Manual check in the Windows editor (step 6: selection + fill).
+- [x] Automated acceptance test, 169 tests green: `test_milestone2_acceptance.gd` drives the
+  main scene through palette/layer-panel signals: paints water, fills desert inside a
+  selection, paints forest on Natural objects, adds a layer with snow, erases forest; checks
+  layer separation and that several sprite textures are drawn; undoes all 6 steps back to
+  the exact starting map and redoes them to the exact finished map.
+- [ ] Milestone 2 manual acceptance in the Windows editor.
 - [x] Placeholder sprites: 64 × 64 PNGs, two variants per starter terrain, in
   `resources/sprite_packs/placeholder/`, linked as `variants` in each terrain `.tres`.
   Generated deterministically by `tools/generate_placeholder_sprites.gd`

@@ -50,13 +50,16 @@ func setup(map: MapData, registry: TerrainRegistry, offset_rect: Rect2i) -> void
 	_map = map
 	_registry = registry
 	_offset_rect = offset_rect.intersection(Rect2i(0, 0, map.grid.width, map.grid.height))
-	_hexes = map.grid.cells_in_offset_rect(_offset_rect)
-	bounds = map.layout.hexes_bounds(_hexes)
+	_hexes.clear()
+	bounds = map.layout.offset_rect_bounds(_offset_rect)
 	queue_redraw()
 
 
-## Returns the hexes this chunk covers.
+## Returns the hexes this chunk covers, row by row. Built on first use, so chunks that are
+## never drawn cost almost nothing to set up.
 func get_hexes() -> Array[Vector2i]:
+	if _hexes.is_empty() and _offset_rect.has_area():
+		_hexes = _map.grid.cells_in_offset_rect(_offset_rect)
 	return _hexes
 
 
@@ -78,7 +81,7 @@ func build_batches() -> Array[Batch]:
 			continue
 		var by_texture: Dictionary[Texture2D, Batch] = {}
 		var flat: Batch = null
-		for hex: Vector2i in _hexes:
+		for hex: Vector2i in get_hexes():
 			var cell: MapCell = layer.get_cell(hex)
 			if cell == null:
 				continue
@@ -114,7 +117,7 @@ func build_low_detail_image() -> Image:
 			continue
 		# _hexes runs row by row over _offset_rect, so pixels follow the same order.
 		var pixel := Vector2i.ZERO
-		for hex: Vector2i in _hexes:
+		for hex: Vector2i in get_hexes():
 			var cell: MapCell = layer.get_cell(hex)
 			if cell != null:
 				if not colors.has(cell):
@@ -148,7 +151,7 @@ func _draw() -> void:
 
 
 func _draw_low_detail() -> void:
-	if _hexes.is_empty():
+	if not _offset_rect.has_area():
 		return
 	draw_set_transform_matrix(get_low_detail_transform())
 	draw_texture(ImageTexture.create_from_image(build_low_detail_image()), Vector2.ZERO)

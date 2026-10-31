@@ -18,6 +18,21 @@ func contains(hex: Vector2i) -> bool:
 	return offset.x >= 0 and offset.x < width and offset.y >= 0 and offset.y < height
 
 
+## Returns the grid index of [param hex] ([code]row * width + col[/code] in even-r offset),
+## or -1 if it is outside the map. Layers store their cells by this index.
+func index_of(hex: Vector2i) -> int:
+	var offset: Vector2i = HexCoordinates.axial_to_even_r(hex)
+	if offset.x < 0 or offset.x >= width or offset.y < 0 or offset.y >= height:
+		return -1
+	return offset.y * width + offset.x
+
+
+## Returns the axial hex at grid [param index] (see [method index_of]).
+@warning_ignore("integer_division")
+func hex_at(index: int) -> Vector2i:
+	return HexCoordinates.even_r_to_axial(Vector2i(index % width, index / width))
+
+
 ## Returns the number of hexes in the map.
 func cell_count() -> int:
 	return width * height

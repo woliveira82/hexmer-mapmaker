@@ -39,7 +39,7 @@ var layout: HexLayout:
 var hovered_hex: Vector2i
 var is_hovering: bool = false
 ## Selected hexes. View state: not part of the undo history; cleared when the map is replaced.
-var selection := HexSelection.new()
+var selection: HexSelection
 var has_selection: bool:
 	get:
 		return not selection.is_empty()
@@ -84,6 +84,7 @@ func _init(p_map: MapData, p_registry: TerrainRegistry) -> void:
 	registry = p_registry
 	rng.randomize()
 	map.layers_changed.connect(_on_layers_changed)
+	selection = HexSelection.new(map.grid.width, map.grid.height)
 	_reset_active_layer()
 	var ids: Array[StringName] = registry.ids()
 	if not ids.is_empty():
@@ -99,6 +100,7 @@ func set_map(p_map: MapData) -> void:
 	map.layers_changed.disconnect(_on_layers_changed)
 	map = p_map
 	map.layers_changed.connect(_on_layers_changed)
+	selection = HexSelection.new(map.grid.width, map.grid.height)
 	undo_stack.clear()
 	_reset_active_layer()
 
@@ -145,8 +147,7 @@ func select(hex: Vector2i) -> void:
 ## Combines the hexes of the even-r rectangle spanned by [param from_hex] and [param to_hex]
 ## (clipped to the map) with the selection according to [param mode].
 func select_rect(from_hex: Vector2i, to_hex: Vector2i, mode: HexSelection.Mode) -> void:
-	var hexes: Array[Vector2i] = grid.cells_in_offset_rect(HexSelection.offset_rect_between(from_hex, to_hex))
-	if selection.apply(hexes, mode):
+	if selection.apply_offset_rect(HexSelection.offset_rect_between(from_hex, to_hex), mode):
 		selection_changed.emit()
 
 

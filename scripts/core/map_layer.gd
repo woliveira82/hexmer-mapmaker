@@ -1,5 +1,7 @@
 class_name MapLayer
-## One map layer: its display state and sparse cell content (hexes without content are absent).
+## One map layer: its display state and its cell content, stored densely as one
+## [MapCell] code per hex (see [method MapCell.encode]) indexed by even-r offset
+## ([code]row * width + col[/code], as [method HexGrid.index_of] returns).
 ## Locking is editor policy: tools must check [member locked]; the layer itself does not.
 
 ## Unique within its [MapData]; stable across renames and reordering.
@@ -8,41 +10,102 @@ var name: String
 var visible: bool = true
 var locked: bool = false
 
-var _cells: Dictionary[Vector2i, MapCell] = {}
+var _width: int
+var _height: int
+var _codes := PackedInt32Array()
+var _count: int = 0
 
 
-func _init(p_id: int, p_name: String) -> void:
+func _init(p_id: int, p_name: String, width: int, height: int) -> void:
 	id = p_id
 	name = p_name
+	_width = width
+	_height = height
+	_codes.resize(width * height)
 
 
-## Returns the cell at [param hex], or null if it is empty.
+## Returns the cell at [param hex], or null if it is empty or off the layer.
 func get_cell(hex: Vector2i) -> MapCell:
-	return _cells.get(hex)
+	var index: int = _index_of(hex)
+	return MapCell.decode(_codes[index]) if index >= 0 else null
 
 
-## Sets the cell at [param hex]; null clears it.
+## Sets the cell at [param hex]; null clears it. Hexes off the layer are ignored.
 func set_cell(hex: Vector2i, cell: MapCell) -> void:
-	if cell == null:
-		_cells.erase(hex)
-	else:
-		_cells[hex] = cell
+	var index: int = _index_of(hex)
+	if index >= 0:
+		_write(index, MapCell.encode(cell))
 
 
-## Sets every hex in [param hexes] to [param cell] (shared; cells are immutable). Does no
-## bounds checking: callers pass hexes known to be on the map.
-func fill(hexes: Array[Vector2i], cell: MapCell) -> void:
-	for hex: Vector2i in hexes:
-		_cells[hex] = cell
+## Sets every hex to [param cell] (null clears the layer).
+func fill_all(cell: MapCell) -> void:
+	var code: int = MapCell.encode(cell)
+	_codes.fill(code)
+	_count = 0 if code == MapCell.EMPTY else _codes.size()
 
 
 ## Returns the number of non-empty hexes.
 func cell_count() -> int:
-	return _cells.size()
+	return _count
 
 
-## Returns every non-empty hex.
+## Returns every non-empty hex, row by row.
 func used_hexes() -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
-	result.assign(_cells.keys())
+	for index: int in _codes.size():
+		if _codes[index] != MapCell.EMPTY:
+			result.append(_hex_at(index))
 	return result
+
+
+# --- Bulk access by grid index (for tools and renderers) ------------------------------------
+
+## Returns a copy of the cell codes, indexed by grid index (a fast native copy; GDScript
+## shares packed arrays by reference, so the layer's own array is never handed out).
+func get_codes() -> PackedInt32Array:
+	return _codes.duplicate()
+
+
+## Returns the code at grid [param index].
+func get_code(index: int) -> int:
+	return _codes[index]
+
+
+## Writes [param codes][i] at grid index [param indices][i] for every i. Indices must be on
+## the layer (callers derive them from the grid).
+func write_codes(indices: PackedInt32Array, codes: PackedInt32Array) -> void:
+	assert(indices.size() == codes.size(), "indices and codes must match")
+	var count: int = _count
+	for i: int in indices.size():
+		var index: int = indices[i]
+		var code: int = codes[i]
+		var old: int = _codes[index]
+		if old == code:
+			continue
+		if old == MapCell.EMPTY:
+			count += 1
+		elif code == MapCell.EMPTY:
+			count -= 1
+		_codes[index] = code
+	_count = count
+
+
+func _write(index: int, code: int) -> void:
+	var old: int = _codes[index]
+	if old == MapCell.EMPTY and code != MapCell.EMPTY:
+		_count += 1
+	elif old != MapCell.EMPTY and code == MapCell.EMPTY:
+		_count -= 1
+	_codes[index] = code
+
+
+func _index_of(hex: Vector2i) -> int:
+	var offset: Vector2i = HexCoordinates.axial_to_even_r(hex)
+	if offset.x < 0 or offset.x >= _width or offset.y < 0 or offset.y >= _height:
+		return -1
+	return offset.y * _width + offset.x
+
+
+@warning_ignore("integer_division")
+func _hex_at(index: int) -> Vector2i:
+	return HexCoordinates.even_r_to_axial(Vector2i(index % _width, index / _width))

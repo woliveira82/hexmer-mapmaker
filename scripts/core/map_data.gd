@@ -2,13 +2,17 @@ class_name MapData
 ## The logical map: bounds, layout, seed and an ordered stack of layers (index 0 is drawn
 ## first, i.e. at the bottom). Renderers and tools read and edit it; it knows nothing about them.
 
-## Emitted when cells on a layer change.
+## Emitted when cells on a layer change. Edits larger than [constant LARGE_EDIT_HEXES]
+## emit [signal layer_content_changed] instead, to avoid building a huge hex list.
 signal cells_changed(layer_id: int, hexes: Array[Vector2i])
 ## Emitted when a whole layer's content changed at once (e.g. a fill); listeners should
 ## treat every hex on that layer as changed.
 signal layer_content_changed(layer_id: int)
 ## Emitted when layers are added, removed, reordered, renamed, hidden or locked.
 signal layers_changed
+
+## Edits touching more hexes than this report the whole layer as changed.
+const LARGE_EDIT_HEXES: int = 4096
 
 const DEFAULT_LAYER_NAMES: Array[String] = [
 	"Base terrain", "Terrain details", "Natural objects",
@@ -64,14 +68,14 @@ func layer_index(id: int) -> int:
 
 ## Creates a layer at [param index] (-1 = top) and returns it.
 func add_layer(layer_name: String, index: int = -1) -> MapLayer:
-	var layer := MapLayer.new(_next_layer_id, layer_name)
+	var layer := MapLayer.new(_next_layer_id, layer_name, grid.width, grid.height)
 	_next_layer_id += 1
 	insert_layer(layer, index)
 	return layer
 
 
 ## Inserts an existing [param layer] at [param index] (-1 = top), e.g. to undo a removal.
-## Its ID must not already be in the map.
+## Its ID must not already be in the map, and it must have been made for this map's grid.
 func insert_layer(layer: MapLayer, index: int = -1) -> void:
 	assert(layer_index(layer.id) == -1, "Layer ID already in map")
 	if index < 0 or index > _layers.size():
@@ -155,7 +159,7 @@ func fill_layer(layer_id: int, cell: MapCell) -> int:
 	var layer: MapLayer = get_layer(layer_id)
 	if layer == null:
 		return 0
-	layer.fill(grid.cells(), cell)
+	layer.fill_all(cell)
 	layer_content_changed.emit(layer_id)
 	return grid.cell_count()
 
@@ -174,3 +178,23 @@ func set_cells(layer_id: int, cells: Dictionary[Vector2i, MapCell]) -> int:
 	if not changed.is_empty():
 		cells_changed.emit(layer_id, changed)
 	return changed.size()
+
+
+## Writes cell codes by grid index (see [method HexGrid.index_of] and [method MapCell.encode]):
+## [param codes][i] goes to [param indices][i]. The fast path for large edits such as fills
+## and their undo. Emits [signal cells_changed], or [signal layer_content_changed] when more
+## than [constant LARGE_EDIT_HEXES] hexes are written. Returns how many were written.
+func set_codes(layer_id: int, indices: PackedInt32Array, codes: PackedInt32Array) -> int:
+	var layer: MapLayer = get_layer(layer_id)
+	if layer == null or indices.is_empty():
+		return 0
+	layer.write_codes(indices, codes)
+	if indices.size() > LARGE_EDIT_HEXES:
+		layer_content_changed.emit(layer_id)
+	else:
+		var hexes: Array[Vector2i] = []
+		hexes.resize(indices.size())
+		for i: int in indices.size():
+			hexes[i] = grid.hex_at(indices[i])
+		cells_changed.emit(layer_id, hexes)
+	return indices.size()

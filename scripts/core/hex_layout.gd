@@ -72,6 +72,21 @@ func hexes_bounds(hexes: Array[Vector2i]) -> Rect2:
 	return Rect2(centers.position + corners.position, centers.size + corners.size)
 
 
+## Returns the map-space bounding box of the hexes whose even-r offset lies in [param rect]
+## (empty Rect2 if it has no area). Only the end columns of the first two and last two rows
+## can be extreme (rows alternate a half-hex shift), so at most 8 hexes are measured.
+func offset_rect_bounds(rect: Rect2i) -> Rect2:
+	var extremes: Array[Vector2i] = []
+	if rect.has_area():
+		var last_row: int = rect.end.y - 1
+		for row: int in [rect.position.y, rect.position.y + 1, last_row - 1, last_row]:
+			if row < rect.position.y or row > last_row:
+				continue
+			for col: int in [rect.position.x, rect.end.x - 1]:
+				extremes.append(HexCoordinates.even_r_to_axial(Vector2i(col, row)))
+	return hexes_bounds(extremes)
+
+
 ## Returns the six map-space corners of [param hex].
 func polygon_corners(hex: Vector2i) -> PackedVector2Array:
 	var center: Vector2 = hex_to_pixel(hex)

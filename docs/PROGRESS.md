@@ -146,6 +146,27 @@
   layer separation and that several sprite textures are drawn; undoes all 6 steps back to
   the exact starting map and redoes them to the exact finished map.
 - [ ] Milestone 2 manual acceptance in the Windows editor.
+- [x] Large-map storage refactor, 178 tests green
+  - `MapCell` codes: an int per cell (0 = empty, terrain index << 16 | variant). Terrain
+    indexes are interned process-wide, a runtime detail never written to files.
+    `MapCell.decode()` returns shared instances, so reads never allocate.
+  - `MapLayer` stores one code per hex in a `PackedInt32Array` indexed by
+    `HexGrid.index_of()` (row * width + col); `get_cell`/`set_cell` API unchanged; bulk
+    `get_codes()` (a copy), `write_codes()`, `fill_all()`. `MapData.set_codes()` for bulk
+    edits; above `LARGE_EDIT_HEXES` (4096) it emits `layer_content_changed` instead of a hex list.
+  - `SetCellsCommand` keeps packed index/before/after arrays; `from_codes()` for bulk
+    commands; `is_empty()` is one array comparison.
+  - `FillTool.region()` is a scanline fill over codes, returns grid indices.
+  - `HexSelection(width, height)` is a byte mask with per-row counts; `apply_offset_rect()`;
+    `outline()` only checks the end hexes of rows that are full along with both neighbours.
+  - Chunks get bounds from `HexLayout.offset_rect_bounds()` (8 hexes) and build their hex
+    lists on first draw.
+  - Note: GDScript shares packed arrays by reference (assignment, return, arguments);
+    snapshot with `duplicate()`.
+  - `tools/benchmark_large_map.gd` prints timings. 1000 × 1000, before → after: fill whole
+    layer 7.4 s → 0.7 s; undo/redo 2.1 s → 0.16 s; select all 0.55 s → 0.08 s; its outline
+    1.0 s → 0.03 s; fill in selection 7.8 s → 0.75 s; new map 0.66 s → 0.01 s; renderer
+    setup 1.0 s → 0.14 s.
 - [x] Placeholder sprites: 64 × 64 PNGs, two variants per starter terrain, in
   `resources/sprite_packs/placeholder/`, linked as `variants` in each terrain `.tres`.
   Generated deterministically by `tools/generate_placeholder_sprites.gd`
@@ -166,18 +187,11 @@
   bar's "(hidden)" / "(locked)" flag.
 - The grid overlay is not a row in the layer panel (spec lists it as a layer); it is always shown.
 - Layers can only be reordered with Up/Down; no drag-and-drop yet.
-- Selecting a whole 1000 × 1000 map takes ~1.6 s (headless: ~0.5 s building the set,
-  ~1.1 s outlining). 300 × 300: ~0.13 s. The drag preview stays fast (~20 ms) at any size.
 - No "select all" or "invert selection" yet.
-- Fill on huge regions is slow: the whole 1000 × 1000 base layer takes ~7.4 s (headless:
-  ~3 s region search, ~1.5 s building the command, ~1.7 s writing cells, ~0.5 s redraw);
-  undo ~2.2 s. 300 × 300: ~0.6 s. The cost is per-hex Dictionary storage in `MapLayer`;
-  dense per-layer arrays (indexed by offset) would speed up fill, selection and
-  `fill_layer()` alike — candidate refactor before Milestone 3.
-- Large maps: Apply on 1000 × 1000 takes ~2.8 s (headless: ~1.6 s building, ~1.2 s first
-  draw); 300 × 300 ~0.25 s. The remaining cost is the base-layer fill (~0.7 s, one
-  dictionary entry per hex), chunk setup (~0.9 s for both renderers) and the first
-  low-detail draw of every chunk. Zoom-to-fit 1000 × 1000 draws flat colours, no sprites.
+- Large maps, zoomed out: when the whole 1000 × 1000 map is on screen, every chunk redraws
+  its low-detail image in GDScript (~2.5 s after Apply or a big fill; zoomed in, a frame is
+  ~15 ms). Fix: upload each layer's code array as a texture (`to_byte_array()`, no per-hex
+  loop) and colour it with a palette shader.
 - Low-detail mode places each hex pixel within a quarter hex of its true position (even-r
   rows alternate a half-hex shift). Only visible below 4 px hexes.
 - GDScript consts can't use `PackedStringArray(...)` constructors; use typed `Array[String]`.

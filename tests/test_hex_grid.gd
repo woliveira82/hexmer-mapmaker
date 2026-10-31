@@ -50,3 +50,16 @@ func test_offset_rect_chunks_partition_map() -> void:
 				assert_false(seen.has(hex), "hex %s in two chunks" % hex)
 				seen[hex] = true
 	assert_eq(seen.size(), grid.cell_count())
+
+
+func test_index_round_trip() -> void:
+	var grid := HexGrid.new(7, 5)
+	var seen: Dictionary = {}
+	for hex: Vector2i in grid.cells():
+		var index: int = grid.index_of(hex)
+		assert_eq(grid.hex_at(index), hex)
+		seen[index] = true
+	assert_eq(seen.size(), 35)
+	assert_eq(grid.index_of(HexCoordinates.even_r_to_axial(Vector2i(6, 4))), 34)
+	assert_eq(grid.index_of(Vector2i(-10, 0)), -1)
+	assert_eq(grid.index_of(HexCoordinates.even_r_to_axial(Vector2i(7, 0))), -1)

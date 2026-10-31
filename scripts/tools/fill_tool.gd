@@ -1,52 +1,69 @@
 class_name FillTool
 ## Flood fill: finds the connected region of matching hexes on one layer and builds the
 ## undoable command that fills it. No UI; the [EditorController] calls it.
+## Works on grid indices and cell codes (see [MapLayer]) with a scanline fill: each row run
+## is found in one sweep and only the rows above and below are scanned for new runs.
 
 
-## Returns the hexes connected to [param start] (through shared edges) on layer
-## [param layer_id] whose terrain matches the start hex's (empty matches empty; variants are
-## ignored). Stays inside the map, and inside [param limit] when it is not empty.
-## Returns an empty array if [param start] is off the map, outside [param limit], or the
-## layer is missing.
-static func region(map: MapData, layer_id: int, start: Vector2i, limit: HexSelection = null) -> Array[Vector2i]:
-	var result: Array[Vector2i] = []
+## Returns the grid indices (see [method HexGrid.index_of]) of the hexes connected to
+## [param start] (through shared edges) on layer [param layer_id] whose terrain matches the
+## start hex's (empty matches empty; variants are ignored). Stays inside the map, and inside
+## [param limit] when it is not empty. Empty if [param start] is off the map, outside
+## [param limit], or the layer is missing.
+static func region(map: MapData, layer_id: int, start: Vector2i, limit: HexSelection = null) -> PackedInt32Array:
+	var result := PackedInt32Array()
 	var layer: MapLayer = map.get_layer(layer_id)
+	var start_index: int = map.grid.index_of(start)
 	var limited: bool = limit != null and not limit.is_empty()
-	if layer == null or not map.grid.contains(start) or (limited and not limit.has(start)):
+	if layer == null or start_index < 0 or (limited and not limit.has(start)):
 		return result
-	var start_cell: MapCell = layer.get_cell(start)
-	var target: StringName = start_cell.terrain_id if start_cell != null else &""
 	var width: int = map.grid.width
 	var height: int = map.grid.height
-	# Visited flags indexed by even-r offset (row * width + col): much faster than a Dictionary.
-	var visited := PackedByteArray()
-	visited.resize(width * height)
-	var start_offset: Vector2i = HexCoordinates.axial_to_even_r(start)
-	visited[start_offset.y * width + start_offset.x] = 1
-	result.append(start)
-	# result doubles as the BFS queue: everything before [code]next[/code] has been expanded.
-	var next: int = 0
-	while next < result.size():
-		var hex: Vector2i = result[next]
-		next += 1
-		for direction: Vector2i in HexCoordinates.DIRECTIONS:
-			var neighbour: Vector2i = hex + direction
-			# Inlined HexCoordinates.axial_to_even_r and HexGrid.contains (hot loop).
-			var row: int = neighbour.y
-			@warning_ignore("integer_division")
-			var col: int = neighbour.x + (row + (row & 1)) / 2
-			if row < 0 or row >= height or col < 0 or col >= width:
+	var codes: PackedInt32Array = layer.get_codes()
+	var target: int = codes[start_index] >> MapCell.VARIANT_BITS
+	# 1 = visited or outside the selection; such hexes never match.
+	var blocked := PackedByteArray()
+	blocked.resize(width * height)
+	if limited:
+		var selected: PackedByteArray = limit.get_mask()
+		for index: int in blocked.size():
+			blocked[index] = 1 - selected[index]
+	var seeds := PackedInt32Array([start_index])
+	while not seeds.is_empty():
+		var seed: int = seeds[seeds.size() - 1]
+		seeds.resize(seeds.size() - 1)
+		if blocked[seed] != 0 or codes[seed] >> MapCell.VARIANT_BITS != target:
+			continue
+		@warning_ignore("integer_division")
+		var row: int = seed / width
+		var row_start: int = row * width
+		# Grow the run left and right along the row.
+		var left: int = seed - row_start
+		while left > 0 and blocked[row_start + left - 1] == 0 \
+				and codes[row_start + left - 1] >> MapCell.VARIANT_BITS == target:
+			left -= 1
+		var right: int = seed - row_start
+		while right < width - 1 and blocked[row_start + right + 1] == 0 \
+				and codes[row_start + right + 1] >> MapCell.VARIANT_BITS == target:
+			right += 1
+		for col: int in range(left, right + 1):
+			blocked[row_start + col] = 1
+			result.append(row_start + col)
+		# Even-r: even rows touch columns c and c+1 in the rows above and below; odd rows c-1 and c.
+		var shift: int = 0 if (row & 1) == 0 else -1
+		for next_row: int in [row - 1, row + 1]:
+			if next_row < 0 or next_row >= height:
 				continue
-			var index: int = row * width + col
-			if visited[index] != 0:
-				continue
-			visited[index] = 1
-			if limited and not limit.has(neighbour):
-				continue
-			var cell: MapCell = layer.get_cell(neighbour)
-			var cell_id: StringName = cell.terrain_id if cell != null else &""
-			if cell_id == target:
-				result.append(neighbour)
+			var next_start: int = next_row * width
+			var in_run: bool = false
+			for col: int in range(maxi(left + shift, 0), mini(right + shift + 1, width - 1) + 1):
+				var index: int = next_start + col
+				if blocked[index] == 0 and codes[index] >> MapCell.VARIANT_BITS == target:
+					if not in_run:
+						seeds.append(index)
+						in_run = true
+				else:
+					in_run = false
 	return result
 
 
@@ -57,19 +74,21 @@ static func fill(
 	map: MapData, layer_id: int, start: Vector2i, terrain_id: StringName,
 	variant_count: int, rng: RandomNumberGenerator, limit: HexSelection = null
 ) -> SetCellsCommand:
-	var command := SetCellsCommand.new(map, layer_id, "Fill")
 	var layer: MapLayer = map.get_layer(layer_id)
 	if layer == null or layer.locked or terrain_id.is_empty():
-		return command
+		return SetCellsCommand.new(map, layer_id, "Fill")
 	var start_cell: MapCell = layer.get_cell(start)
 	if start_cell != null and start_cell.terrain_id == terrain_id:
-		return command
-	# Cells are immutable, so hexes with the same variant share one.
-	var cells: Array[MapCell] = []
-	for variant: int in maxi(variant_count, 1):
-		cells.append(MapCell.new(terrain_id, variant))
-	var last: int = cells.size() - 1
-	for hex: Vector2i in region(map, layer_id, start, limit):
-		var cell: MapCell = cells[rng.randi_range(0, last)] if last > 0 else cells[0]
-		command.add_change(hex, layer.get_cell(hex), cell)
-	return command
+		return SetCellsCommand.new(map, layer_id, "Fill")
+	var indices: PackedInt32Array = region(map, layer_id, start, limit)
+	var codes: PackedInt32Array = layer.get_codes()
+	var base_code: int = MapCell.terrain_index(terrain_id) << MapCell.VARIANT_BITS
+	var last_variant: int = clampi(variant_count - 1, 0, MapCell.VARIANT_MASK)
+	var before := PackedInt32Array()
+	var after := PackedInt32Array()
+	before.resize(indices.size())
+	after.resize(indices.size())
+	for i: int in indices.size():
+		before[i] = codes[indices[i]]
+		after[i] = base_code | (rng.randi_range(0, last_variant) if last_variant > 0 else 0)
+	return SetCellsCommand.from_codes(map, layer_id, "Fill", indices, before, after)

@@ -65,7 +65,7 @@ func test_region_ignores_variants() -> void:
 
 
 func test_region_respects_selection_and_bounds() -> void:
-	var selection := HexSelection.new()
+	var selection := HexSelection.new(10, 8)
 	selection.apply(_map.grid.cells_in_offset_rect(Rect2i(1, 1, 3, 2)), HexSelection.Mode.REPLACE)
 	assert_eq(FillTool.region(_map, _base, _at(2, 1), selection).size(), 6)
 	assert_true(FillTool.region(_map, _base, _at(8, 6), selection).is_empty(), "start outside the selection")

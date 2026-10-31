@@ -120,3 +120,53 @@ func test_fill_layer_covers_every_hex_on_that_layer_only() -> void:
 	assert_signal_emitted_with_parameters(map, "layer_content_changed", [base])
 	assert_signal_not_emitted(map, "cells_changed", "no per-hex list for a whole-layer fill")
 	assert_eq(map.fill_layer(999, MapCell.new(&"grassland")), 0, "missing layer")
+
+
+func test_cell_codes_round_trip_and_share_terrain_bits() -> void:
+	assert_eq(MapCell.encode(null), MapCell.EMPTY)
+	assert_null(MapCell.decode(MapCell.EMPTY))
+	var code: int = MapCell.encode(MapCell.new(&"forest", 3))
+	var decoded: MapCell = MapCell.decode(code)
+	assert_true(decoded.equals(MapCell.new(&"forest", 3)))
+	assert_same(MapCell.decode(code), decoded, "decoded cells are shared")
+	assert_eq(code >> MapCell.VARIANT_BITS, MapCell.encode(MapCell.new(&"forest", 0)) >> MapCell.VARIANT_BITS)
+	assert_ne(code >> MapCell.VARIANT_BITS, MapCell.encode(MapCell.new(&"water", 3)) >> MapCell.VARIANT_BITS)
+
+
+func test_set_codes_counts_and_signals() -> void:
+	var map := _make_map()
+	var base: int = map.get_layers()[0].id
+	var water: int = MapCell.encode(MapCell.new(&"water"))
+	watch_signals(map)
+	var indices := PackedInt32Array([0, 1, 79])
+	assert_eq(map.set_codes(base, indices, PackedInt32Array([water, water, water])), 3)
+	assert_eq(map.get_layer(base).cell_count(), 3)
+	assert_eq(map.get_cell(base, map.grid.hex_at(79)).terrain_id, &"water")
+	assert_signal_emitted(map, "cells_changed")
+	map.set_codes(base, indices, PackedInt32Array([0, water, 0]))
+	assert_eq(map.get_layer(base).cell_count(), 1)
+
+
+func test_large_set_codes_reports_whole_layer() -> void:
+	var map := MapData.create_default(HexGrid.new(100, 100), HexLayout.new())
+	var base: int = map.get_layers()[0].id
+	var indices := PackedInt32Array()
+	var codes := PackedInt32Array()
+	for i: int in MapData.LARGE_EDIT_HEXES + 1:
+		indices.append(i)
+		codes.append(MapCell.encode(MapCell.new(&"snow")))
+	watch_signals(map)
+	map.set_codes(base, indices, codes)
+	assert_signal_emitted_with_parameters(map, "layer_content_changed", [base])
+	assert_signal_not_emitted(map, "cells_changed")
+
+
+func test_layer_codes_are_a_copy() -> void:
+	var map := _make_map()
+	var layer: MapLayer = map.get_layers()[0]
+	var codes: PackedInt32Array = layer.get_codes()
+	layer.fill_all(MapCell.new(&"desert"))
+	assert_eq(codes.count(MapCell.EMPTY), 80)
+	assert_eq(layer.cell_count(), 80)
+	layer.fill_all(null)
+	assert_eq(layer.cell_count(), 0)

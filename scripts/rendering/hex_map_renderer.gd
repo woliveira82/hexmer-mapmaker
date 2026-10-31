@@ -68,7 +68,7 @@ func _rebuild_chunks() -> void:
 			var rect := Rect2i(cx * chunk_size, cy * chunk_size, chunk_size, chunk_size)
 			var chunk := HexGridChunk.new()
 			chunk.name = "Chunk_%d_%d" % [cx, cy]
-			chunk.setup(_grid.cells_in_offset_rect(rect), _layout, line_color, line_width)
+			chunk.setup(_grid, rect, _layout, line_color, line_width)
 			add_child(chunk)
 			_apply_view(chunk)
 			_map_rect = chunk.bounds if first else _map_rect.merge(chunk.bounds)

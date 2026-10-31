@@ -1,0 +1,106 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/layer_panel.gd" id="1_layers"]
+
+[node name="LayerPanel" type="PanelContainer"]
+offset_right = 220.0
+script = ExtResource("1_layers")
+
+[node name="Margin" type="MarginContainer" parent="."]
+layout_mode = 2
+theme_override_constants/margin_left = 8
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 8
+theme_override_constants/margin_bottom = 8
+
+[node name="Rows" type="VBoxContainer" parent="Margin"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="Margin/Rows"]
+layout_mode = 2
+text = "Layers"
+
+[node name="Header" type="HBoxContainer" parent="Margin/Rows"]
+layout_mode = 2
+
+[node name="VisibleHeader" type="Label" parent="Margin/Rows/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Visible"
+mouse_filter = 1
+theme_override_font_sizes/font_size = 12
+text = "Show"
+
+[node name="NameHeader" type="Label" parent="Margin/Rows/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 12
+text = "Layer (top first)"
+
+[node name="LockHeader" type="Label" parent="Margin/Rows/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Locked"
+mouse_filter = 1
+theme_override_font_sizes/font_size = 12
+text = "Lock"
+
+[node name="Scroll" type="ScrollContainer" parent="Margin/Rows"]
+custom_minimum_size = Vector2(0, 200)
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="LayerRows" type="VBoxContainer" parent="Margin/Rows/Scroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="NameRow" type="HBoxContainer" parent="Margin/Rows"]
+layout_mode = 2
+
+[node name="NameLabel" type="Label" parent="Margin/Rows/NameRow"]
+layout_mode = 2
+text = "Name"
+
+[node name="NameEdit" type="LineEdit" parent="Margin/Rows/NameRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Rename the active layer (Enter to apply)"
+max_length = 64
+
+[node name="Actions" type="HBoxContainer" parent="Margin/Rows"]
+layout_mode = 2
+
+[node name="AddButton" type="Button" parent="Margin/Rows/Actions"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+tooltip_text = "Add a layer above the active one"
+text = "Add"
+
+[node name="DeleteButton" type="Button" parent="Margin/Rows/Actions"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+tooltip_text = "Delete the active layer and its content"
+text = "Delete"
+
+[node name="UpButton" type="Button" parent="Margin/Rows/Actions"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+tooltip_text = "Move the active layer up"
+text = "Up"
+
+[node name="DownButton" type="Button" parent="Margin/Rows/Actions"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+tooltip_text = "Move the active layer down"
+text = "Down"

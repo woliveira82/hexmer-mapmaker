@@ -1,11 +1,12 @@
 class_name StatusBar
 extends PanelContainer
-## Bottom status bar: hovered and selected hex, map dimensions/orientation and zoom.
+## Bottom status bar: hovered and selected hex, active layer, map dimensions/orientation and zoom.
 
 const NO_HEX_TEXT: String = "—"
 
 @onready var _hover_label: Label = %HoverLabel
 @onready var _selected_label: Label = %SelectedLabel
+@onready var _layer_label: Label = %LayerLabel
 @onready var _map_label: Label = %MapLabel
 @onready var _zoom_label: Label = %ZoomLabel
 
@@ -36,6 +37,20 @@ func set_selected(hex: Vector2i, has_selection: bool) -> void:
 	_selected_label.text = "Selected: %s" % (format_hex(hex) if has_selection else NO_HEX_TEXT)
 
 
+## Shows the active layer's name, flagged if it is hidden or locked (paint and erase
+## don't act on it then). An empty [param layer_name] shows a dash.
+func set_active_layer(layer_name: String, is_visible: bool, is_locked: bool) -> void:
+	var flags: Array[String] = []
+	if not is_visible:
+		flags.append("hidden")
+	if is_locked:
+		flags.append("locked")
+	var text: String = layer_name if not layer_name.is_empty() else NO_HEX_TEXT
+	if not flags.is_empty():
+		text += " (%s)" % ", ".join(flags)
+	_layer_label.text = "Layer: %s" % text
+
+
 ## Shows the map dimensions and orientation.
 func set_map_info(width: int, height: int, orientation: HexLayout.HexOrientation) -> void:
 	_map_label.text = "Map: %d × %d %s" % [width, height, format_orientation(orientation)]
@@ -48,4 +63,4 @@ func set_zoom(zoom_level: float) -> void:
 
 ## Returns the text currently shown in each field, in display order.
 func get_texts() -> PackedStringArray:
-	return PackedStringArray([_hover_label.text, _selected_label.text, _map_label.text, _zoom_label.text])
+	return PackedStringArray([_hover_label.text, _selected_label.text, _layer_label.text, _map_label.text, _zoom_label.text])

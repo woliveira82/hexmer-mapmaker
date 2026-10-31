@@ -19,8 +19,8 @@ func test_main_scene_builds_100x100_map() -> void:
 	var renderer: HexMapRenderer = main.get_node("HexMapRenderer")
 	assert_eq(renderer.get_chunks().size(), 49)
 	var status: StatusBar = main.get_node("UI/StatusBar")
-	assert_string_contains(status.get_texts()[2], "100 × 100 pointy-top")
-	assert_false(status.get_texts()[3].ends_with(StatusBar.NO_HEX_TEXT), "zoom shown after fit")
+	assert_string_contains(status.get_texts()[3], "100 × 100 pointy-top")
+	assert_false(status.get_texts()[4].ends_with(StatusBar.NO_HEX_TEXT), "zoom shown after fit")
 
 
 func test_click_identifies_hex_in_status_bar() -> void:
@@ -38,7 +38,7 @@ func test_settings_panel_rebuilds_map() -> void:
 	var main := _make_main(HexLayout.HexOrientation.POINTY_TOP)
 	var controller: EditorController = main.get("_controller")
 	controller.select(Vector2i(50, 50))
-	var panel: MapSettingsPanel = main.get_node("UI/MapSettingsPanel")
+	var panel: MapSettingsPanel = main.get_node("UI/RightColumn/MapSettingsPanel")
 	panel.set_settings(20, 10, HexLayout.HexOrientation.FLAT_TOP, 16.0)
 	panel.apply()
 	var renderer: HexMapRenderer = main.get_node("HexMapRenderer")
@@ -52,7 +52,7 @@ func test_settings_panel_rebuilds_map() -> void:
 	assert_eq(camera.map_rect, renderer.get_map_rect())
 	var status: StatusBar = main.get_node("UI/StatusBar")
 	assert_string_contains(status.get_texts()[1], StatusBar.NO_HEX_TEXT)
-	assert_string_contains(status.get_texts()[2], "20 × 10 flat-top")
+	assert_string_contains(status.get_texts()[3], "20 × 10 flat-top")
 
 
 func test_new_map_starts_with_grassland_base() -> void:
@@ -158,3 +158,44 @@ func test_rebuild_clears_undo_history() -> void:
 	main.rebuild_map(10, 10, HexLayout.HexOrientation.POINTY_TOP, 32.0)
 	assert_false(controller.undo_stack.can_undo())
 	assert_eq(palette.get_undo_buttons_enabled(), [false, false] as Array[bool])
+
+
+func test_layer_panel_drives_layers_and_status() -> void:
+	var main := _make_main(HexLayout.HexOrientation.POINTY_TOP)
+	var controller: EditorController = main.get("_controller")
+	var map: MapData = main.get("_map")
+	var panel: LayerPanel = main.get_node("UI/RightColumn/LayerPanel")
+	var status: StatusBar = main.get_node("UI/StatusBar")
+	assert_eq(panel.get_shown_layer_ids().size(), 6)
+	assert_string_contains(status.get_texts()[2], "Base terrain")
+	var details: int = map.get_layers()[1].id
+	panel.layer_activated.emit(details)
+	assert_eq(controller.active_layer_id, details)
+	assert_eq(panel.get_active_layer_id(), details)
+	panel.add_requested.emit()
+	assert_eq(map.layer_count(), 7)
+	assert_eq(panel.get_shown_layer_ids().size(), 7)
+	assert_eq(panel.get_active_layer_id(), controller.active_layer_id, "new layer shown as active")
+	panel.rename_requested.emit(controller.active_layer_id, "Rivers")
+	assert_string_contains(status.get_texts()[2], "Rivers")
+	panel.lock_toggled.emit(controller.active_layer_id, true)
+	assert_string_contains(status.get_texts()[2], "Rivers (locked)")
+	panel.delete_requested.emit(controller.active_layer_id)
+	assert_eq(map.layer_count(), 6)
+	assert_eq(controller.active_layer_id, details, "falls back to the layer below")
+	assert_eq(panel.get_active_layer_id(), details)
+	controller.undo()
+	assert_eq(panel.get_shown_layer_ids().size(), 7, "panel follows undo")
+
+
+func test_rebuild_refreshes_layer_panel() -> void:
+	var main := _make_main(HexLayout.HexOrientation.POINTY_TOP)
+	var controller: EditorController = main.get("_controller")
+	var panel: LayerPanel = main.get_node("UI/RightColumn/LayerPanel")
+	controller.add_layer()
+	main.rebuild_map(10, 10, HexLayout.HexOrientation.POINTY_TOP, 32.0)
+	var map: MapData = main.get("_map")
+	assert_eq(panel.get_shown_layer_ids().size(), 6)
+	assert_eq(panel.get_active_layer_id(), map.get_layers()[0].id)
+	map.add_layer("Extra")
+	assert_eq(panel.get_shown_layer_ids().size(), 7, "panel watches the new map")

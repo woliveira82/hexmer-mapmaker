@@ -98,7 +98,23 @@
   - `MapData.fill_layer()` writes directly and emits `layer_content_changed(layer_id)`
     instead of a per-hex `cells_changed`. `HexLayout.hexes_bounds()` for chunk bounds.
   - 1000 × 1000 Apply: ~15 s → ~2.8 s. Hiding a layer while zoomed in: ~9 s → ~12 ms.
-- [ ] Step 5: layer panel (create, rename, hide, lock, reorder, delete).
+- [x] Step 5: layer panel, 142 tests green
+  - Undoable commands (`scripts/tools/`): `AddLayerCommand`, `RemoveLayerCommand` (keeps the
+    layer and its cells, undo re-inserts it with the same ID and index), `MoveLayerCommand`,
+    `RenameLayerCommand`. Paint history stays valid across delete + undo.
+  - `EditorController`: `add_layer()` (above the active layer, becomes active, free
+    "Layer N" name), `delete_layer()` (never the last one), `move_layer()`, `rename_layer()`
+    (trimmed, blank refused), `set_layer_visible/locked()` (view state, not undo steps),
+    `active_layer_changed` signal. Deleting the active layer (or undoing its creation)
+    activates the layer below. Paint/erase do nothing on hidden or locked layers
+    (`can_edit_active_layer()`).
+  - `LayerPanel` (`scenes/editor/layer_panel.tscn`, right column under Map settings): rows
+    top first with Show / name / Lock; click a name to activate, double-click to rename;
+    Name field (Enter or focus loss renames); Add / Delete / Up / Down, disabled when
+    not applicable. Rebuilt from `MapData.layers_changed`, so it follows undo/redo.
+  - Status bar shows the active layer, flagged "(hidden)" / "(locked)".
+  - `main.tscn`: Map settings and Layers panels now sit in `UI/RightColumn`.
+- [ ] Manual check in the Windows editor (step 5).
 - [ ] Step 6: selection tool (single, group, rectangle), then fill.
 - [x] Placeholder sprites: 64 × 64 PNGs, two variants per starter terrain, in
   `resources/sprite_packs/placeholder/`, linked as `variants` in each terrain `.tres`.
@@ -114,6 +130,12 @@
 - Dragging across a panel pauses the stroke; re-entering the map joins the two points with
   a line, which can paint hexes hidden under the panel.
 - Hover does not show the hex's terrain in the status bar yet.
+- Undo/redo of a paint stroke still applies to a layer locked afterwards (lock only blocks
+  new edits).
+- Painting on a hidden or locked layer silently does nothing; the only hint is the status
+  bar's "(hidden)" / "(locked)" flag.
+- The grid overlay is not a row in the layer panel (spec lists it as a layer); it is always shown.
+- Layers can only be reordered with Up/Down; no drag-and-drop yet.
 - Large maps: Apply on 1000 × 1000 takes ~2.8 s (headless: ~1.6 s building, ~1.2 s first
   draw); 300 × 300 ~0.25 s. The remaining cost is the base-layer fill (~0.7 s, one
   dictionary entry per hex), chunk setup (~0.9 s for both renderers) and the first

@@ -14,6 +14,9 @@ signal selected_changed(hex: Vector2i, has_selection: bool)
 signal tool_changed(tool: Tool)
 ## Emitted when the terrain used by the paint tool changes.
 signal active_terrain_changed(terrain_id: StringName)
+## Emitted when the active layer changes, including when its layer is deleted and a
+## neighbour takes over. [param layer_id] is -1 if the map has no layers.
+signal active_layer_changed(layer_id: int)
 
 var map: MapData
 var registry: TerrainRegistry
@@ -48,17 +51,27 @@ var active_terrain: StringName:
 		active_terrain = value
 		active_terrain_changed.emit(value)
 ## Layer that paint and erase act on. Defaults to the bottom layer.
-var active_layer_id: int = -1
+var active_layer_id: int = -1:
+	set(value):
+		if value == active_layer_id:
+			return
+		end_stroke()
+		active_layer_id = value
+		_active_layer_index = map.layer_index(value)
+		active_layer_changed.emit(value)
 
 var _stroke: SetCellsCommand
 var _stroke_hexes: Dictionary[Vector2i, bool] = {}
 var _last_stroke_hex: Vector2i
+## Last known stack index of the active layer, to pick a neighbour if it is deleted.
+var _active_layer_index: int = -1
 
 
 func _init(p_map: MapData, p_registry: TerrainRegistry) -> void:
 	map = p_map
 	registry = p_registry
 	rng.randomize()
+	map.layers_changed.connect(_on_layers_changed)
 	_reset_active_layer()
 	var ids: Array[StringName] = registry.ids()
 	if not ids.is_empty():
@@ -71,7 +84,9 @@ func set_map(p_map: MapData) -> void:
 	end_stroke()
 	clear_hover()
 	clear_selection()
+	map.layers_changed.disconnect(_on_layers_changed)
 	map = p_map
+	map.layers_changed.connect(_on_layers_changed)
 	undo_stack.clear()
 	_reset_active_layer()
 
@@ -133,6 +148,8 @@ func primary_pressed(map_position: Vector2) -> void:
 			select_at(map_position)
 		Tool.PAINT, Tool.ERASE:
 			end_stroke()
+			if not can_edit_active_layer():
+				return
 			_stroke = SetCellsCommand.new(map, active_layer_id, _stroke_name())
 			_last_stroke_hex = hex
 			_stroke_hex(hex)
@@ -169,6 +186,67 @@ func end_stroke() -> void:
 	undo_stack.push_done(_stroke)
 	_stroke = null
 	_stroke_hexes.clear()
+
+
+# --- Layers -------------------------------------------------------------------------------
+
+## Returns true if the active layer exists, is visible and is not locked, i.e. paint and
+## erase can act on it.
+func can_edit_active_layer() -> bool:
+	var layer: MapLayer = map.get_layer(active_layer_id)
+	return layer != null and layer.visible and not layer.locked
+
+
+## Adds an empty layer just above the active one (or on top if none is active), makes it
+## active and returns it. An empty [param layer_name] picks a free "Layer N" name. Undoable.
+func add_layer(layer_name: String = "") -> MapLayer:
+	end_stroke()
+	var new_name: String = layer_name.strip_edges()
+	if new_name.is_empty():
+		new_name = _unique_layer_name()
+	var active_index: int = map.layer_index(active_layer_id)
+	var command := AddLayerCommand.new(map, new_name, active_index + 1 if active_index >= 0 else -1)
+	undo_stack.execute(command)
+	active_layer_id = command.layer.id
+	return command.layer
+
+
+## Deletes layer [param layer_id] with its content. The last remaining layer can't be
+## deleted. If it was active, the layer below it (or the new bottom) becomes active.
+## Undoable. Returns true if deleted.
+func delete_layer(layer_id: int) -> bool:
+	if map.layer_count() <= 1:
+		return false
+	end_stroke()
+	return undo_stack.execute(RemoveLayerCommand.new(map, layer_id))
+
+
+## Moves layer [param layer_id] to stack index [param new_index] (0 = bottom, clamped).
+## Undoable. Returns true if it moved.
+func move_layer(layer_id: int, new_index: int) -> bool:
+	end_stroke()
+	return undo_stack.execute(MoveLayerCommand.new(map, layer_id, new_index))
+
+
+## Renames layer [param layer_id]; surrounding spaces are trimmed and blank names refused.
+## Undoable. Returns true if the name changed.
+func rename_layer(layer_id: int, new_name: String) -> bool:
+	var trimmed: String = new_name.strip_edges()
+	if trimmed.is_empty():
+		return false
+	return undo_stack.execute(RenameLayerCommand.new(map, layer_id, trimmed))
+
+
+## Shows or hides layer [param layer_id]. View state: not recorded in the undo history.
+func set_layer_visible(layer_id: int, is_visible: bool) -> bool:
+	end_stroke()
+	return map.set_layer_visible(layer_id, is_visible)
+
+
+## Locks or unlocks layer [param layer_id]. View state: not recorded in the undo history.
+func set_layer_locked(layer_id: int, is_locked: bool) -> bool:
+	end_stroke()
+	return map.set_layer_locked(layer_id, is_locked)
 
 
 # --- Undo -----------------------------------------------------------------------------------
@@ -219,3 +297,27 @@ func _stroke_name() -> String:
 func _reset_active_layer() -> void:
 	var layers: Array[MapLayer] = map.get_layers()
 	active_layer_id = layers[0].id if not layers.is_empty() else -1
+	_active_layer_index = map.layer_index(active_layer_id)
+
+
+## Keeps the active layer valid when layers are removed (by a command or its undo/redo).
+func _on_layers_changed() -> void:
+	var index: int = map.layer_index(active_layer_id)
+	if index >= 0:
+		_active_layer_index = index
+		return
+	var layers: Array[MapLayer] = map.get_layers()
+	if layers.is_empty():
+		active_layer_id = -1
+		return
+	active_layer_id = layers[clampi(_active_layer_index - 1, 0, layers.size() - 1)].id
+
+
+func _unique_layer_name() -> String:
+	var names: Dictionary[String, bool] = {}
+	for layer: MapLayer in map.get_layers():
+		names[layer.name] = true
+	var number: int = map.layer_count() + 1
+	while names.has("Layer %d" % number):
+		number += 1
+	return "Layer %d" % number

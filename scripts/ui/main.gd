@@ -1,6 +1,7 @@
 extends Node2D
 ## Main scene composition root: owns the map data and terrain registry, builds the map,
-## wires input to the editor controller and controller signals to the highlight and status bar.
+## wires input to the editor controller and controller signals to the highlight, panels and
+## status bar.
 
 const ACTION_UNDO: StringName = &"edit_undo"
 const ACTION_REDO: StringName = &"edit_redo"
@@ -21,7 +22,8 @@ var _controller: EditorController
 @onready var _highlight: HexHighlight = $HexHighlight
 @onready var _camera: MapCamera = $MapCamera
 @onready var _status_bar: StatusBar = $UI/StatusBar
-@onready var _settings_panel: MapSettingsPanel = $UI/MapSettingsPanel
+@onready var _settings_panel: MapSettingsPanel = $UI/RightColumn/MapSettingsPanel
+@onready var _layer_panel: LayerPanel = $UI/RightColumn/LayerPanel
 @onready var _palette: TerrainPalette = $UI/TerrainPalette
 
 
@@ -35,6 +37,7 @@ func _ready() -> void:
 	_settings_panel.settings_applied.connect(rebuild_map)
 	_settings_panel.set_settings(map_width, map_height, orientation, hex_size)
 	_connect_palette()
+	_connect_layer_panel()
 	_show_map()
 
 
@@ -69,6 +72,8 @@ func _show_map() -> void:
 	_status_bar.set_map_info(grid.width, grid.height, layout.orientation)
 	_camera.map_rect = _renderer.get_map_rect()
 	_camera.fit_to_map()
+	_map.layers_changed.connect(_refresh_layers)
+	_refresh_layers()
 
 
 func _connect_palette() -> void:
@@ -82,6 +87,17 @@ func _connect_palette() -> void:
 	_controller.tool_changed.connect(_palette.set_tool)
 	_controller.active_terrain_changed.connect(_palette.set_terrain)
 	_controller.undo_stack.changed.connect(_on_undo_stack_changed)
+
+
+func _connect_layer_panel() -> void:
+	_layer_panel.layer_activated.connect(func(layer_id: int) -> void: _controller.active_layer_id = layer_id)
+	_layer_panel.visibility_toggled.connect(_controller.set_layer_visible)
+	_layer_panel.lock_toggled.connect(_controller.set_layer_locked)
+	_layer_panel.add_requested.connect(func() -> void: _controller.add_layer())
+	_layer_panel.delete_requested.connect(_controller.delete_layer)
+	_layer_panel.move_requested.connect(_controller.move_layer)
+	_layer_panel.rename_requested.connect(_controller.rename_layer)
+	_controller.active_layer_changed.connect(_on_active_layer_changed)
 
 
 func _input(event: InputEvent) -> void:
@@ -137,6 +153,24 @@ func _on_hovered_changed(hex: Vector2i, inside: bool) -> void:
 func _on_selected_changed(hex: Vector2i, has_selection: bool) -> void:
 	_highlight.set_selected(hex, has_selection)
 	_status_bar.set_selected(hex, has_selection)
+
+
+func _refresh_layers() -> void:
+	_layer_panel.set_layers(_map.get_layers(), _controller.active_layer_id)
+	_show_active_layer()
+
+
+func _on_active_layer_changed(layer_id: int) -> void:
+	_layer_panel.set_active_layer(layer_id)
+	_show_active_layer()
+
+
+func _show_active_layer() -> void:
+	var layer: MapLayer = _map.get_layer(_controller.active_layer_id)
+	if layer == null:
+		_status_bar.set_active_layer("", true, false)
+	else:
+		_status_bar.set_active_layer(layer.name, layer.visible, layer.locked)
 
 
 func _on_terrain_selected(terrain_id: StringName) -> void:

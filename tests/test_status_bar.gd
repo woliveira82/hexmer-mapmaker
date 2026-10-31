@@ -21,7 +21,17 @@ func test_fields_update() -> void:
 	var texts: PackedStringArray = bar.get_texts()
 	assert_string_contains(texts[0], "(3, -1)")
 	assert_string_contains(texts[1], StatusBar.NO_HEX_TEXT)
-	assert_string_contains(texts[2], "100 × 80 flat-top")
-	assert_string_contains(texts[3], "50%")
+	assert_string_contains(texts[2], "Layer: " + StatusBar.NO_HEX_TEXT)
+	assert_string_contains(texts[3], "100 × 80 flat-top")
+	assert_string_contains(texts[4], "50%")
 	bar.set_hover(Vector2i.ZERO, false)
 	assert_string_contains(bar.get_texts()[0], StatusBar.NO_HEX_TEXT)
+
+
+func test_active_layer_flags() -> void:
+	var bar: StatusBar = StatusBarScene.instantiate()
+	add_child_autofree(bar)
+	bar.set_active_layer("Roads", true, false)
+	assert_eq(bar.get_texts()[2], "Layer: Roads")
+	bar.set_active_layer("Roads", false, true)
+	assert_eq(bar.get_texts()[2], "Layer: Roads (hidden, locked)")

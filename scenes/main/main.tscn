@@ -9,6 +9,8 @@
 [ext_resource type="Script" uid="uid://dww1cl5u8gg6h" path="res://scripts/rendering/terrain_renderer.gd" id="7_terrain"]
 [ext_resource type="PackedScene" path="res://scenes/editor/terrain_palette.tscn" id="8_palette"]
 [ext_resource type="PackedScene" path="res://scenes/editor/layer_panel.tscn" id="9_layers"]
+[ext_resource type="PackedScene" path="res://scenes/editor/top_bar.tscn" id="10_top_bar"]
+[ext_resource type="Script" path="res://scripts/ui/project_files.gd" id="11_files"]
 
 [node name="Main" type="Node2D" unique_id=1211738723]
 script = ExtResource("1_main")
@@ -34,7 +36,7 @@ anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
 offset_left = -228.0
-offset_top = 8.0
+offset_top = 48.0
 offset_right = -8.0
 grow_horizontal = 0
 theme_override_constants/separation = 8
@@ -46,3 +48,9 @@ layout_mode = 2
 layout_mode = 2
 
 [node name="TerrainPalette" parent="UI" unique_id=1163023235 instance=ExtResource("8_palette")]
+offset_top = 48.0
+
+[node name="TopBar" parent="UI" instance=ExtResource("10_top_bar")]
+
+[node name="ProjectFiles" type="Node" parent="."]
+script = ExtResource("11_files")

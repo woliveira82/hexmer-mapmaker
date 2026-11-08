@@ -107,7 +107,9 @@ func test_unknown_terrain_ids_are_kept() -> void:
 	var map := MapData.new(HexGrid.new(3, 2), HexLayout.new())
 	var layer := map.add_layer("Base")
 	map.set_cell(layer.id, Vector2i(1, 0), MapCell.new(&"pack_that_is_gone", 7))
-	var loaded: MapData = MapSerializer.from_json(MapSerializer.to_json(map)).map
+	var result := MapSerializer.from_json(MapSerializer.to_json(map))
+	assert_eq(result.terrain_ids, ["pack_that_is_gone"] as Array[String], "file terrain table exposed")
+	var loaded: MapData = result.map
 	var cell: MapCell = loaded.get_cell(loaded.get_layers()[0].id, Vector2i(1, 0))
 	assert_eq(cell.terrain_id, &"pack_that_is_gone")
 	assert_eq(cell.variant, 7)

@@ -188,13 +188,39 @@
   - `MapData.metadata`, `MapData.terrain_sources`; `MapLayer.set_all_codes()` for bulk loads.
   - 1000 × 1000 with random variants everywhere: save 0.77 s (3 MB), load 0.69 s
     (`tools/benchmark_large_map.gd`).
-- [ ] Step 2: New / Open / Save / Save As in the editor (file dialogs, unsaved-changes
-  prompt, error dialog on bad files, camera saved in `editor`).
+- [x] Step 2: New / Open / Save / Save As in the editor, 214 tests green
+  - `MapDocument` (`scripts/tools/`): current map, file path, `is_dirty` (any cell, layer
+    content or layer-stack/flag change marks it dirty; save/open marks it clean), `title()`.
+  - `ProjectFiles` (`scripts/ui/`, node in `main.tscn`): Open / Save As `FileDialog`s
+    (native where the OS supports it, `*.hexmer` filter), `guard(action, doing)` asks
+    "Save / Don't save / Cancel" before discarding unsaved work (Save on an untitled map goes
+    through Save As, then continues), `save_to()` / `open_path()` show errors in a message
+    box; a failed open leaves the current map untouched.
+  - `TopBar` (`scenes/editor/top_bar.tscn`): File menu (New, Open…, Save, Save As…, Quit) and
+    the document title ("name*" when unsaved); the window title follows it. Palette and
+    right column moved down to make room.
+  - InputMap: `file_new` Ctrl+N, `file_open` Ctrl+O, `file_save` Ctrl+S, `file_save_as`
+    Ctrl+Shift+S, `file_quit` Ctrl+Q (menu item shortcuts built from the InputMap events).
+  - `Main`: `new_map()` (current size/orientation/hex size), `open_map()` (syncs Map settings,
+    loads the map's terrain folders into the registry, restores the camera from
+    `editor.camera`, else fits), `get_editor_state()`. New, Map settings → Apply, Quit and
+    closing the window all go through the unsaved-changes prompt.
+  - Opening warns about terrain IDs not in the library and terrain folders not found; those
+    hexes keep their data, show the magenta placeholder and save back unchanged.
+  - `LoadResult.terrain_ids` (the file's terrain table).
+  - `test_project_files.gd` covers Milestone 3 acceptance headless: a flat-top map with
+    painted layers, a renamed/hidden/locked/reordered layer and a moved camera is saved,
+    replaced and reopened; the saved JSON, settings, drawn sprites and camera all match.
 - [ ] Step 3: PNG export (full resolution, off-screen/chunked; transparent option).
 - [ ] Milestone 3 manual acceptance.
 - Generator settings will be added to the format in Milestone 4.
 
 ## Known issues
+- Undoing back to the saved state still counts as unsaved (dirty is not tied to the undo
+  stack). Undo history is cleared when a map is opened or created.
+- Map settings panel limits are 1–1000 hexes and 4–256 px; files may hold larger values
+  (up to 4096), which the panel then shows clamped.
+- Terrain folders loaded for an opened map stay in the palette for later maps.
 - Bounds are always even-r. Flat-top maps therefore come out slanted, not rectangular,
   until even-q is added.
 - Touchpad pinch/pan gestures (`InputEventMagnifyGesture` / `InputEventPanGesture`) are not

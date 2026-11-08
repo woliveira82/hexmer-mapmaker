@@ -58,7 +58,7 @@ older versions, and add a row above.
 | `layers[].visible` | bool | no (default true) | Layer shown. |
 | `layers[].locked` | bool | no (default false) | Layer locked against editing. |
 | `layers[].rows` | list of `height` strings | yes | Cell content, see below. |
-| `editor` | object | no | Editor/camera preferences, kept as-is. |
+| `editor` | object | no | Editor/camera preferences, kept as-is. The editor writes `"camera": {"position": [x, y], "zoom": z}` (map-space centre, 1.0 = 100 %) and restores it on open; missing or malformed values just fit the map. |
 
 Unknown extra keys are ignored.
 

@@ -28,6 +28,8 @@ class LoadResult:
 	var map: MapData
 	## Editor preferences saved with the map (camera etc.); empty if none.
 	var editor_state: Dictionary = {}
+	## Terrain IDs the file uses (its terrain table), e.g. to report ones missing from the library.
+	var terrain_ids: Array[String] = []
 	## Human-readable reason the load failed; empty on success.
 	var error: String = ""
 
@@ -138,6 +140,7 @@ static func from_dict(data: Variant) -> LoadResult:
 	var result := LoadResult.new()
 	result.map = map
 	result.editor_state = root.get("editor", {})
+	result.terrain_ids.assign(root["terrains"])
 	return result
 
 

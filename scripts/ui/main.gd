@@ -1,7 +1,7 @@
 extends Node2D
 ## Main scene composition root: owns the map data and terrain registry, builds the map,
-## wires input to the editor controller and controller signals to the highlight, panels and
-## status bar.
+## wires input to the editor controller, controller signals to the highlight, panels and
+## status bar, and the File menu to [ProjectFiles].
 
 const ACTION_UNDO: StringName = &"edit_undo"
 const ACTION_REDO: StringName = &"edit_redo"
@@ -16,6 +16,8 @@ const ACTION_REDO: StringName = &"edit_redo"
 var _registry: TerrainRegistry
 var _map: MapData
 var _controller: EditorController
+## Terrain folders already loaded into [member _registry].
+var _loaded_sources: Array[String] = []
 
 @onready var _terrain_renderer: TerrainRenderer = $TerrainRenderer
 @onready var _renderer: HexMapRenderer = $HexMapRenderer
@@ -25,21 +27,28 @@ var _controller: EditorController
 @onready var _settings_panel: MapSettingsPanel = $UI/RightColumn/MapSettingsPanel
 @onready var _layer_panel: LayerPanel = $UI/RightColumn/LayerPanel
 @onready var _palette: TerrainPalette = $UI/TerrainPalette
+@onready var _top_bar: TopBar = $UI/TopBar
+@onready var _files: ProjectFiles = $ProjectFiles
 
 
 func _ready() -> void:
 	_registry = TerrainRegistry.create_starter()
+	_loaded_sources.append(TerrainRegistry.STARTER_TERRAIN_DIR)
+	# Closing the window goes through the unsaved-changes prompt (see _notification).
+	get_tree().auto_accept_quit = false
 	_map = _make_map()
 	_controller = EditorController.new(_map, _registry)
 	_controller.hovered_changed.connect(_on_hovered_changed)
 	_controller.selection_changed.connect(_on_selection_changed)
 	_controller.selection_preview_changed.connect(_highlight.set_preview)
 	_camera.view_changed.connect(_on_view_changed)
-	_settings_panel.settings_applied.connect(rebuild_map)
+	_settings_panel.settings_applied.connect(_on_settings_applied)
 	_settings_panel.set_settings(map_width, map_height, orientation, hex_size)
 	_connect_palette()
 	_connect_layer_panel()
+	_connect_files()
 	_show_map()
+	_files.document.attach(_map)
 
 
 ## Replaces the map with a new grid of the given size, orientation and hex size, then fits the view.
@@ -53,11 +62,55 @@ func rebuild_map(
 	_map = _make_map()
 	_controller.set_map(_map)
 	_show_map()
+	_files.document.attach(_map)
+
+
+## Replaces the map with a new one of the current size, orientation and hex size.
+func new_map() -> void:
+	rebuild_map(map_width, map_height, orientation, hex_size)
+
+
+## Replaces the map with [param map] loaded from [param path], restoring the camera from
+## [param editor_state] (fits the map if there is none) and loading the map's terrain
+## folders. Reports terrain IDs and folders that are missing (their hexes keep their data
+## and show a placeholder).
+func open_map(map: MapData, path: String, editor_state: Dictionary = {}, terrain_ids: Array[String] = []) -> void:
+	var missing_sources: Array[String] = _load_terrain_sources(map.terrain_sources)
+	_map = map
+	map_width = map.grid.width
+	map_height = map.grid.height
+	orientation = map.layout.orientation
+	hex_size = map.layout.hex_size.x
+	_settings_panel.set_settings(map_width, map_height, orientation, hex_size)
+	_controller.set_map(_map)
+	_show_map()
+	_restore_camera(editor_state.get("camera"))
+	_files.document.attach(_map, path)
+	var unknown: Array[String] = []
+	for id: String in terrain_ids:
+		if not _registry.has(StringName(id)):
+			unknown.append(id)
+	var notes: Array[String] = []
+	if not missing_sources.is_empty():
+		notes.append("Terrain folders not found: %s." % ", ".join(missing_sources))
+	if not unknown.is_empty():
+		notes.append("Unknown terrains (shown as magenta placeholders, data kept): %s." % ", ".join(unknown))
+	if not notes.is_empty():
+		_files.show_message("Map opened with warnings", "\n".join(notes))
+
+
+## Returns the editor state saved with the map: the camera position and zoom.
+func get_editor_state() -> Dictionary:
+	return {"camera": {
+		"position": [_camera.position.x, _camera.position.y],
+		"zoom": _camera.get_zoom_level(),
+	}}
 
 
 func _make_map() -> MapData:
 	var layout := HexLayout.new(orientation, Vector2(hex_size, hex_size))
 	var map := MapData.create_default(HexGrid.new(map_width, map_height), layout)
+	map.terrain_sources = [TerrainRegistry.STARTER_TERRAIN_DIR]
 	if not default_terrain.is_empty():
 		map.fill_layer(map.get_layers()[0].id, MapCell.new(default_terrain))
 	return map
@@ -99,6 +152,17 @@ func _connect_layer_panel() -> void:
 	_layer_panel.move_requested.connect(_controller.move_layer)
 	_layer_panel.rename_requested.connect(_controller.rename_layer)
 	_controller.active_layer_changed.connect(_on_active_layer_changed)
+
+
+func _connect_files() -> void:
+	_files.editor_state_provider = get_editor_state
+	_files.map_opened.connect(_on_map_opened)
+	_files.document.changed.connect(_on_document_changed)
+	_top_bar.new_requested.connect(func() -> void: _files.guard(new_map, "creating a new map"))
+	_top_bar.open_requested.connect(_files.request_open)
+	_top_bar.save_requested.connect(_files.save)
+	_top_bar.save_as_requested.connect(func() -> void: _files.save_as())
+	_top_bar.quit_requested.connect(_request_quit)
 
 
 func _input(event: InputEvent) -> void:
@@ -151,6 +215,66 @@ func _tool_for_event(event: InputEvent) -> int:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_MOUSE_EXIT and _controller != null:
 		_controller.clear_hover()
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST and _files != null:
+		_request_quit()
+
+
+func _exit_tree() -> void:
+	get_tree().auto_accept_quit = true
+
+
+func _request_quit() -> void:
+	_files.guard(get_tree().quit, "quitting")
+
+
+func _on_settings_applied(
+	p_width: int, p_height: int, p_orientation: HexLayout.HexOrientation, p_hex_size: float
+) -> void:
+	_files.guard(rebuild_map.bind(p_width, p_height, p_orientation, p_hex_size), "creating a new map")
+
+
+func _on_map_opened(result: MapSerializer.LoadResult, path: String) -> void:
+	open_map(result.map, path, result.editor_state, result.terrain_ids)
+
+
+func _on_document_changed() -> void:
+	var title: String = _files.document.title()
+	_top_bar.set_title(title)
+	get_window().title = "%s — %s" % [title, MapSerializer.APP_NAME]
+
+
+## Loads terrain folders not loaded yet. Returns the ones that don't exist.
+func _load_terrain_sources(sources: Array[String]) -> Array[String]:
+	var missing: Array[String] = []
+	var added: int = 0
+	for source: String in sources:
+		if _loaded_sources.has(source):
+			continue
+		if not DirAccess.dir_exists_absolute(source):
+			missing.append(source)
+			continue
+		_loaded_sources.append(source)
+		added += _registry.load_directory(source)
+	if added > 0:
+		_palette.set_terrains(_registry)
+	return missing
+
+
+## Moves the camera to a saved {"position": [x, y], "zoom": z}; fits the map if the value
+## is missing or malformed.
+func _restore_camera(state: Variant) -> void:
+	if state is Dictionary:
+		var saved_position: Variant = state.get("position")
+		var saved_zoom: Variant = state.get("zoom")
+		if saved_position is Array and saved_position.size() == 2 \
+				and (saved_position[0] is float or saved_position[0] is int) \
+				and (saved_position[1] is float or saved_position[1] is int) \
+				and (saved_zoom is float or saved_zoom is int) and saved_zoom > 0.0:
+			_camera.position = Vector2(saved_position[0], saved_position[1])
+			_camera.zoom_by(saved_zoom / _camera.get_zoom_level())
+			_on_view_changed()
+			return
+	_camera.fit_to_map()
 
 
 func _mouse_map_position() -> Vector2:

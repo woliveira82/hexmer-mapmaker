@@ -11,6 +11,7 @@
 [ext_resource type="PackedScene" path="res://scenes/editor/layer_panel.tscn" id="9_layers"]
 [ext_resource type="PackedScene" path="res://scenes/editor/top_bar.tscn" id="10_top_bar"]
 [ext_resource type="Script" path="res://scripts/ui/project_files.gd" id="11_files"]
+[ext_resource type="Script" path="res://scripts/ui/export_dialog.gd" id="12_export"]
 
 [node name="Main" type="Node2D" unique_id=1211738723]
 script = ExtResource("1_main")
@@ -54,3 +55,7 @@ offset_top = 48.0
 
 [node name="ProjectFiles" type="Node" parent="."]
 script = ExtResource("11_files")
+
+[node name="ExportDialog" type="ConfirmationDialog" parent="."]
+visible = false
+script = ExtResource("12_export")

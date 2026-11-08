@@ -173,7 +173,7 @@
   (`godot --headless --path . -s res://tools/generate_placeholder_sprites.gd`, then `--import`).
   Square, orientation-agnostic textures: the renderer should UV-map them onto the hex polygon.
 
-## Milestone 3 — Project persistence (in progress)
+## Milestone 3 — Project persistence — done (manual acceptance passed)
 - [x] Step 1: `MapSerializer` (`scripts/core/`), 195 tests green
   - Versioned JSON (`format_version` 1, `.hexmer`), documented in `docs/FILE_FORMAT.md`:
     map size/orientation/hex size, seed (as a string: JSON numbers lose precision above
@@ -211,11 +211,31 @@
   - `test_project_files.gd` covers Milestone 3 acceptance headless: a flat-top map with
     painted layers, a renamed/hidden/locked/reordered layer and a moved camera is saved,
     replaced and reopened; the saved JSON, settings, drawn sprites and camera all match.
-- [ ] Step 3: PNG export (full resolution, off-screen/chunked; transparent option).
-- [ ] Milestone 3 manual acceptance.
+- [x] Manual check in the Windows editor (step 2: File menu, dialogs, unsaved prompt, reopen).
+- [x] Step 3: PNG export, 230 tests green
+  - `MapImageRenderer` (`scripts/rendering/`, RefCounted): renders visible layers bottom
+    first into an `Image` on the CPU, so it works headless, is independent of the window and
+    is pixel-testable and deterministic. Each sprite variant / placeholder colour is resized
+    (Lanczos) to the hex box and clipped to the hexagon once; each hex is then one native
+    `Image.blend_rect`. Hexes are grown by 0.5 px so rounded positions leave no seams.
+    Optional grid lines (a hex-edge ring stamp), background colour or transparency, margin.
+    Sprites are mapped like on screen (texture spans the hex's 2·size square).
+  - Limits: 16384 px per side and 134 megapixels (`max_scale()` gives the largest scale);
+    larger requests are refused with a message. About 70 ns per output pixel: a 1000 × 1000
+    map exports at up to ~24 % scale (hexes ~8 px wide) in ~10 s.
+  - `ExportDialog` (`scripts/ui/`, in `main.tscn`): scale %, hex width, grid lines,
+    transparent background or colour, resulting size (Export disabled when too large);
+    "Export…" asks for a `.png` name (native dialog where supported), shows "Exporting…"
+    while rendering, then reports success or the error. Small maps start at 100 %, large ones
+    at the largest allowed scale.
+  - File menu: Export PNG… (`file_export_png`, Ctrl+E).
+- [x] Milestone 3 manual acceptance (including PNG export) in the Windows editor.
 - Generator settings will be added to the format in Milestone 4.
 
 ## Known issues
+- PNG export runs on the main thread: the window freezes (with an "Exporting…" notice) for
+  big images, up to ~10 s at the size limit. Could move to a thread (stamps on the main thread,
+  blending off it). Images above 16384 px per side need tiled PNG writing (Milestone 5).
 - Undoing back to the saved state still counts as unsaved (dirty is not tied to the undo
   stack). Undo history is cleared when a map is opened or created.
 - Map settings panel limits are 1–1000 hexes and 4–256 px; files may hold larger values

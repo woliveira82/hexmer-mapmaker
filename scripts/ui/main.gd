@@ -29,6 +29,7 @@ var _loaded_sources: Array[String] = []
 @onready var _palette: TerrainPalette = $UI/TerrainPalette
 @onready var _top_bar: TopBar = $UI/TopBar
 @onready var _files: ProjectFiles = $ProjectFiles
+@onready var _export_dialog: ExportDialog = $ExportDialog
 
 
 func _ready() -> void:
@@ -163,6 +164,8 @@ func _connect_files() -> void:
 	_top_bar.save_requested.connect(_files.save)
 	_top_bar.save_as_requested.connect(func() -> void: _files.save_as())
 	_top_bar.quit_requested.connect(_request_quit)
+	_top_bar.export_png_requested.connect(show_export_dialog)
+	_export_dialog.export_finished.connect(_on_export_finished)
 
 
 func _input(event: InputEvent) -> void:
@@ -217,6 +220,18 @@ func _notification(what: int) -> void:
 		_controller.clear_hover()
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST and _files != null:
 		_request_quit()
+
+
+## Opens the Export PNG options for the current map.
+func show_export_dialog() -> void:
+	_export_dialog.open_for(_map, _registry, _files.document.display_name().get_basename() + ".png")
+
+
+func _on_export_finished(path: String, size: Vector2i, error: String) -> void:
+	if error.is_empty():
+		_files.show_message("Export PNG", "Exported %d × %d px to \"%s\"." % [size.x, size.y, path])
+	else:
+		_files.show_message("Could not export PNG", error)
 
 
 func _exit_tree() -> void:

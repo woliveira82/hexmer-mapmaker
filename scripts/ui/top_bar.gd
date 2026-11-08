@@ -1,6 +1,6 @@
 class_name TopBar
 extends PanelContainer
-## Top menu bar: the File menu (New / Open / Save / Save As / Quit) and the document title.
+## Top menu bar: the File menu (New / Open / Save / Save As / Export PNG / Quit) and the document title.
 ## Menu shortcuts come from the InputMap actions in [constant ITEM_ACTIONS]; the menu button
 ## handles them, so they work whenever the bar is visible.
 
@@ -8,15 +8,20 @@ signal new_requested
 signal open_requested
 signal save_requested
 signal save_as_requested
+signal export_png_requested
 signal quit_requested
 
-enum FileItem { NEW, OPEN, SAVE, SAVE_AS, QUIT }
+enum FileItem { NEW, OPEN, SAVE, SAVE_AS, EXPORT_PNG, QUIT }
+
+## Items preceded by a separator.
+const SEPARATED_ITEMS: Array[FileItem] = [FileItem.EXPORT_PNG, FileItem.QUIT]
 
 const ITEM_LABELS: Dictionary[FileItem, String] = {
 	FileItem.NEW: "New",
 	FileItem.OPEN: "Open…",
 	FileItem.SAVE: "Save",
 	FileItem.SAVE_AS: "Save As…",
+	FileItem.EXPORT_PNG: "Export PNG…",
 	FileItem.QUIT: "Quit",
 }
 const ITEM_ACTIONS: Dictionary[FileItem, StringName] = {
@@ -24,6 +29,7 @@ const ITEM_ACTIONS: Dictionary[FileItem, StringName] = {
 	FileItem.OPEN: &"file_open",
 	FileItem.SAVE: &"file_save",
 	FileItem.SAVE_AS: &"file_save_as",
+	FileItem.EXPORT_PNG: &"file_export_png",
 	FileItem.QUIT: &"file_quit",
 }
 
@@ -35,7 +41,7 @@ func _ready() -> void:
 	var popup: PopupMenu = _file_menu.get_popup()
 	popup.clear()
 	for item: FileItem in ITEM_LABELS:
-		if item == FileItem.QUIT:
+		if SEPARATED_ITEMS.has(item):
 			popup.add_separator()
 		popup.add_item(ITEM_LABELS[item], item)
 		var action: StringName = ITEM_ACTIONS[item]
@@ -72,5 +78,7 @@ func press_item(item: int) -> void:
 			save_requested.emit()
 		FileItem.SAVE_AS:
 			save_as_requested.emit()
+		FileItem.EXPORT_PNG:
+			export_png_requested.emit()
 		FileItem.QUIT:
 			quit_requested.emit()

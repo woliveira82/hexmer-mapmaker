@@ -1,0 +1,409 @@
+class_name MapSerializer
+## Saves and loads [MapData] as versioned, human-readable JSON (see docs/FILE_FORMAT.md).
+## Pure data: no Node or UI dependencies. Loading validates everything and reports the
+## first problem as an error instead of crashing or silently dropping data. Unknown terrain
+## IDs are kept as-is (the renderer shows a placeholder for them).
+
+## Current file format version. Files with a higher version are refused.
+const FORMAT_VERSION: int = 1
+## Project file extension (without the dot).
+const FILE_EXTENSION: String = "hexmer"
+const APP_NAME: String = "Hexmer - Map Maker"
+
+## Largest width or height accepted when loading.
+const MAX_DIMENSION: int = 4096
+## Largest width × height accepted when loading (guards memory against broken files).
+const MAX_CELLS: int = 16_777_216
+
+const ORIENTATION_NAMES: Dictionary[HexLayout.HexOrientation, String] = {
+	HexLayout.HexOrientation.POINTY_TOP: "pointy_top",
+	HexLayout.HexOrientation.FLAT_TOP: "flat_top",
+}
+
+
+## Outcome of a load: either [member map] is set, or [member error] says why not.
+class LoadResult:
+	extends RefCounted
+	## The loaded map, or null on error.
+	var map: MapData
+	## Editor preferences saved with the map (camera etc.); empty if none.
+	var editor_state: Dictionary = {}
+	## Human-readable reason the load failed; empty on success.
+	var error: String = ""
+
+	## Returns true if the map loaded.
+	func ok() -> bool:
+		return error.is_empty() and map != null
+
+
+# --- Saving ---------------------------------------------------------------------------------
+
+## Returns [param map] as a JSON-compatible Dictionary. [param editor_state] (camera,
+## preferences) is stored alongside it unchanged. The same map always gives the same output.
+static func to_dict(map: MapData, editor_state: Dictionary = {}) -> Dictionary:
+	var terrain_ids: Array[String] = []
+	var file_indexes: Dictionary[int, int] = {}  # runtime terrain index -> file index
+	var layers: Array[Dictionary] = []
+	for layer: MapLayer in map.get_layers():
+		layers.append({
+			"id": layer.id,
+			"name": layer.name,
+			"visible": layer.visible,
+			"locked": layer.locked,
+			"rows": _encode_rows(layer, map.grid, terrain_ids, file_indexes),
+		})
+	var sources: Array[String] = map.terrain_sources.duplicate()
+	return {
+		"format_version": FORMAT_VERSION,
+		"app": APP_NAME,
+		"map": {
+			"width": map.grid.width,
+			"height": map.grid.height,
+			"orientation": ORIENTATION_NAMES[map.layout.orientation],
+			"hex_size": [map.layout.hex_size.x, map.layout.hex_size.y],
+			"seed": str(map.map_seed),
+		},
+		"metadata": map.metadata.duplicate(true),
+		"terrain_sources": sources,
+		"terrains": terrain_ids,
+		"layers": layers,
+		"editor": editor_state.duplicate(true),
+	}
+
+
+## Returns [param map] as JSON text (tab-indented; one line per cell row).
+static func to_json(map: MapData, editor_state: Dictionary = {}) -> String:
+	return JSON.stringify(to_dict(map, editor_state), "\t", false)
+
+
+## Writes [param map] to [param path]. Writes a temporary file first and then replaces the
+## target, so a failed save never corrupts an existing file. Returns "" or an error message.
+static func save_file(path: String, map: MapData, editor_state: Dictionary = {}) -> String:
+	var temp_path: String = path + ".tmp"
+	var file := FileAccess.open(temp_path, FileAccess.WRITE)
+	if file == null:
+		return "Could not write \"%s\": %s" % [path, error_string(FileAccess.get_open_error())]
+	file.store_string(to_json(map, editor_state))
+	var write_error: Error = file.get_error()
+	file.close()
+	if write_error != OK:
+		DirAccess.remove_absolute(temp_path)
+		return "Could not write \"%s\": %s" % [path, error_string(write_error)]
+	var rename_error: Error = DirAccess.rename_absolute(temp_path, path)
+	if rename_error != OK:
+		DirAccess.remove_absolute(temp_path)
+		return "Could not replace \"%s\": %s" % [path, error_string(rename_error)]
+	return ""
+
+
+# --- Loading --------------------------------------------------------------------------------
+
+## Reads a map file from [param path].
+static func load_file(path: String) -> LoadResult:
+	if not FileAccess.file_exists(path):
+		return _failure("File not found: \"%s\"." % path)
+	var text: String = FileAccess.get_file_as_string(path)
+	if text.is_empty() and FileAccess.get_open_error() != OK:
+		return _failure("Could not read \"%s\": %s" % [path, error_string(FileAccess.get_open_error())])
+	return from_json(text)
+
+
+## Parses JSON [param text] into a map.
+static func from_json(text: String) -> LoadResult:
+	var json := JSON.new()
+	if json.parse(text) != OK:
+		return _failure("Not a valid map file: JSON error on line %d: %s." % [
+			json.get_error_line(), json.get_error_message()])
+	return from_dict(json.data)
+
+
+## Builds a map from parsed JSON [param data], validating every field.
+static func from_dict(data: Variant) -> LoadResult:
+	if not data is Dictionary:
+		return _failure("Not a Hexmer map file (expected a JSON object).")
+	var root: Dictionary = data
+	if not root.has("format_version"):
+		return _failure("Not a Hexmer map file (no \"format_version\").")
+	var version: Variant = _to_int(root["format_version"])
+	if version == null or version < 1:
+		return _failure("Invalid \"format_version\": %s." % str(root["format_version"]))
+	if version > FORMAT_VERSION:
+		return _failure("This map was saved by a newer version of %s (format %d; this version reads up to %d)." % [
+			APP_NAME, version, FORMAT_VERSION])
+
+	var errors := PackedStringArray()
+	var map: MapData = _read_map(root, errors)
+	if not errors.is_empty():
+		return _failure(errors[0])
+	var result := LoadResult.new()
+	result.map = map
+	result.editor_state = root.get("editor", {})
+	return result
+
+
+static func _read_map(root: Dictionary, errors: PackedStringArray) -> MapData:
+	var section: Dictionary = _dict(root, "map", errors, true)
+	if not errors.is_empty():
+		return null
+	var width: int = _int_field(section, "width", 1, MAX_DIMENSION, "map", errors)
+	var height: int = _int_field(section, "height", 1, MAX_DIMENSION, "map", errors)
+	if errors.is_empty() and width * height > MAX_CELLS:
+		errors.append("Map is too large: %d × %d hexes (at most %d)." % [width, height, MAX_CELLS])
+	var orientation: HexLayout.HexOrientation = _read_orientation(section, errors)
+	var hex_size: Vector2 = _read_hex_size(section, errors)
+	var map_seed: int = _read_seed(section, errors)
+	var metadata: Dictionary = _dict(root, "metadata", errors, false)
+	var sources: Array[String] = _string_array(root, "terrain_sources", errors, false)
+	var terrains: Array[String] = _string_array(root, "terrains", errors, true)
+	if root.has("editor") and not root["editor"] is Dictionary:
+		errors.append("\"editor\" must be an object.")
+	if not errors.is_empty():
+		return null
+	for i: int in terrains.size():
+		if terrains[i].is_empty() or terrains.find(terrains[i]) != i:
+			errors.append("\"terrains\" has an empty or duplicate ID at position %d." % i)
+			return null
+
+	var grid := HexGrid.new(width, height)
+	var map := MapData.new(grid, HexLayout.new(orientation, hex_size))
+	map.map_seed = map_seed
+	map.metadata = metadata
+	map.terrain_sources = sources
+	_read_layers(root, map, terrains, errors)
+	return map if errors.is_empty() else null
+
+
+static func _read_orientation(section: Dictionary, errors: PackedStringArray) -> HexLayout.HexOrientation:
+	var value: Variant = section.get("orientation")
+	for orientation: HexLayout.HexOrientation in ORIENTATION_NAMES:
+		if value is String and value == ORIENTATION_NAMES[orientation]:
+			return orientation
+	errors.append("\"map.orientation\" must be one of %s." % ", ".join(PackedStringArray(ORIENTATION_NAMES.values())))
+	return HexLayout.HexOrientation.POINTY_TOP
+
+
+static func _read_hex_size(section: Dictionary, errors: PackedStringArray) -> Vector2:
+	var value: Variant = section.get("hex_size")
+	if value is Array and value.size() == 2:
+		var x: Variant = value[0]
+		var y: Variant = value[1]
+		if (x is float or x is int) and (y is float or y is int) \
+				and is_finite(x) and is_finite(y) and x > 0.0 and y > 0.0:
+			return Vector2(x, y)
+	errors.append("\"map.hex_size\" must be two positive numbers, e.g. [32, 32].")
+	return Vector2.ONE
+
+
+## Seeds are saved as strings because JSON numbers lose precision above 2^53.
+static func _read_seed(section: Dictionary, errors: PackedStringArray) -> int:
+	var value: Variant = section.get("seed", "0")
+	if value is String and value.is_valid_int():
+		return value.to_int()
+	var number: Variant = _to_int(value)
+	if number != null:
+		return number
+	errors.append("\"map.seed\" must be an integer.")
+	return 0
+
+
+static func _read_layers(
+		root: Dictionary, map: MapData, terrains: Array[String], errors: PackedStringArray) -> void:
+	var value: Variant = root.get("layers")
+	if not value is Array or value.is_empty():
+		errors.append("\"layers\" must be a non-empty list.")
+		return
+	# File terrain index -> runtime code base (index 0 = empty).
+	var code_bases := PackedInt32Array([MapCell.EMPTY])
+	for id: String in terrains:
+		code_bases.append(MapCell.terrain_index(StringName(id)) << MapCell.VARIANT_BITS)
+	var layers: Array = value
+	for i: int in layers.size():
+		var context: String = "Layer %d" % (i + 1)
+		if not layers[i] is Dictionary:
+			errors.append("%s must be an object." % context)
+			return
+		var entry: Dictionary = layers[i]
+		var id: int = _int_field(entry, "id", 1, 0x7FFFFFFF, context, errors)
+		var layer_name: Variant = entry.get("name")
+		if not layer_name is String:
+			errors.append("%s: \"name\" must be a string." % context)
+		var is_visible: bool = _bool_field(entry, "visible", true, context, errors)
+		var is_locked: bool = _bool_field(entry, "locked", false, context, errors)
+		if not errors.is_empty():
+			return
+		context = "Layer %d (\"%s\")" % [i + 1, layer_name]
+		if map.get_layer(id) != null:
+			errors.append("%s: duplicate layer id %d." % [context, id])
+			return
+		var codes: PackedInt32Array = _decode_rows(entry.get("rows"), map.grid, code_bases, context, errors)
+		if not errors.is_empty():
+			return
+		var layer := MapLayer.new(id, layer_name, map.grid.width, map.grid.height)
+		layer.visible = is_visible
+		layer.locked = is_locked
+		layer.set_all_codes(codes)
+		map.insert_layer(layer)
+
+
+# --- Cell rows ------------------------------------------------------------------------------
+
+## Encodes a layer as one string per even-r row of run-length tokens "count:terrain:variant"
+## (terrain 0 = empty; others index [param terrain_ids] from 1), registering new terrains.
+static func _encode_rows(
+		layer: MapLayer, grid: HexGrid, terrain_ids: Array[String],
+		file_indexes: Dictionary[int, int]) -> Array[String]:
+	var rows: Array[String] = []
+	var width: int = grid.width
+	if layer.cell_count() == 0:
+		var empty_row: String = "%d:0:0" % width
+		for row: int in grid.height:
+			rows.append(empty_row)
+		return rows
+	var codes: PackedInt32Array = layer.get_codes()
+	for row: int in grid.height:
+		var base: int = row * width
+		var tokens := PackedStringArray()
+		var run_code: int = codes[base]
+		var run: int = 1
+		for col: int in range(1, width):
+			var code: int = codes[base + col]
+			if code == run_code:
+				run += 1
+			else:
+				tokens.append(_token(run, run_code, terrain_ids, file_indexes))
+				run_code = code
+				run = 1
+		tokens.append(_token(run, run_code, terrain_ids, file_indexes))
+		rows.append(" ".join(tokens))
+	return rows
+
+
+static func _token(
+		run: int, code: int, terrain_ids: Array[String], file_indexes: Dictionary[int, int]) -> String:
+	if code == MapCell.EMPTY:
+		return "%d:0:0" % run
+	var runtime_index: int = code >> MapCell.VARIANT_BITS
+	var file_index: int = file_indexes.get(runtime_index, 0)
+	if file_index == 0:
+		terrain_ids.append(String(MapCell.decode(code).terrain_id))
+		file_index = terrain_ids.size()
+		file_indexes[runtime_index] = file_index
+	return "%d:%d:%d" % [run, file_index, code & MapCell.VARIANT_MASK]
+
+
+static func _decode_rows(
+		value: Variant, grid: HexGrid, code_bases: PackedInt32Array, context: String,
+		errors: PackedStringArray) -> PackedInt32Array:
+	var codes := PackedInt32Array()
+	if not value is Array or value.size() != grid.height:
+		errors.append("%s: \"rows\" must be a list of %d strings." % [context, grid.height])
+		return codes
+	codes.resize(grid.width * grid.height)
+	var rows: Array = value
+	var terrain_count: int = code_bases.size() - 1
+	for row: int in grid.height:
+		if not rows[row] is String:
+			errors.append("%s, row %d: expected a string." % [context, row])
+			return codes
+		var index: int = row * grid.width
+		var row_end: int = index + grid.width
+		for token: String in (rows[row] as String).split(" ", false):
+			var parts: PackedStringArray = token.split(":")
+			if parts.size() != 3 or not parts[0].is_valid_int() or not parts[1].is_valid_int() \
+					or not parts[2].is_valid_int():
+				errors.append("%s, row %d: bad cell run \"%s\" (expected count:terrain:variant)." % [
+					context, row, token])
+				return codes
+			var run: int = parts[0].to_int()
+			var terrain: int = parts[1].to_int()
+			var variant: int = parts[2].to_int()
+			if run < 1 or index + run > row_end:
+				errors.append("%s, row %d: cell runs don't add up to the map width %d." % [
+					context, row, grid.width])
+				return codes
+			if terrain < 0 or terrain > terrain_count:
+				errors.append("%s, row %d: terrain %d is not in \"terrains\" (1–%d)." % [
+					context, row, terrain, terrain_count])
+				return codes
+			if variant < 0 or variant > MapCell.VARIANT_MASK:
+				errors.append("%s, row %d: variant %d is out of range." % [context, row, variant])
+				return codes
+			var code: int = MapCell.EMPTY if terrain == 0 else (code_bases[terrain] | variant)
+			if code != MapCell.EMPTY:
+				for i: int in range(index, index + run):
+					codes[i] = code
+			index += run
+		if index != row_end:
+			errors.append("%s, row %d: cell runs don't add up to the map width %d." % [
+				context, row, grid.width])
+			return codes
+	return codes
+
+
+# --- Field helpers --------------------------------------------------------------------------
+
+static func _failure(message: String) -> LoadResult:
+	var result := LoadResult.new()
+	result.error = message
+	return result
+
+
+## Returns [param value] as an int if it is an integral number, else null.
+static func _to_int(value: Variant) -> Variant:
+	if value is int:
+		return value
+	if value is float and is_finite(value) and value == floorf(value) and absf(value) < 9.0e15:
+		return int(value)
+	return null
+
+
+static func _int_field(
+		dict: Dictionary, key: String, min_value: int, max_value: int, context: String,
+		errors: PackedStringArray) -> int:
+	var number: Variant = _to_int(dict.get(key))
+	if number == null or number < min_value or number > max_value:
+		errors.append("%s: \"%s\" must be an integer from %d to %d." % [
+			context, key, min_value, max_value])
+		return min_value
+	return number
+
+
+static func _bool_field(
+		dict: Dictionary, key: String, default: bool, context: String,
+		errors: PackedStringArray) -> bool:
+	var value: Variant = dict.get(key, default)
+	if not value is bool:
+		errors.append("%s: \"%s\" must be true or false." % [context, key])
+		return default
+	return value
+
+
+static func _dict(
+		dict: Dictionary, key: String, errors: PackedStringArray, required: bool) -> Dictionary:
+	if not dict.has(key):
+		if required:
+			errors.append("Missing \"%s\" section." % key)
+		return {}
+	if not dict[key] is Dictionary:
+		errors.append("\"%s\" must be an object." % key)
+		return {}
+	return dict[key]
+
+
+static func _string_array(
+		dict: Dictionary, key: String, errors: PackedStringArray, required: bool) -> Array[String]:
+	var result: Array[String] = []
+	if not dict.has(key):
+		if required:
+			errors.append("Missing \"%s\" list." % key)
+		return result
+	var value: Variant = dict[key]
+	if not value is Array:
+		errors.append("\"%s\" must be a list of strings." % key)
+		return result
+	for item: Variant in value:
+		if not item is String:
+			errors.append("\"%s\" must be a list of strings." % key)
+			return result
+		result.append(item)
+	return result

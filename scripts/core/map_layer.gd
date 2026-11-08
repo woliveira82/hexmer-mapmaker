@@ -71,6 +71,16 @@ func get_code(index: int) -> int:
 	return _codes[index]
 
 
+## Replaces the whole content with [param codes] (one per grid index; copied). Returns
+## false, changing nothing, if the size does not match the layer.
+func set_all_codes(codes: PackedInt32Array) -> bool:
+	if codes.size() != _codes.size():
+		return false
+	_codes = codes.duplicate()
+	_count = _codes.size() - _codes.count(MapCell.EMPTY)
+	return true
+
+
 ## Writes [param codes][i] at grid index [param indices][i] for every i. Indices must be on
 ## the layer (callers derive them from the grid).
 func write_codes(indices: PackedInt32Array, codes: PackedInt32Array) -> void:

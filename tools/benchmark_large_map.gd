@@ -51,8 +51,21 @@ func _run(n: int) -> void:
 	controller.fill_at(Vector2i(1, 1))
 	var fill_selected_ms: int = Time.get_ticks_msec() - t
 
-	print("%d x %d: create+fill_layer %d | renderer setup %d | fill %d | undo %d | redo %d | select all %d | outline %d (%d segs) | fill in selection %d  (ms)" % [
-		n, n, create_ms, renderers_ms, fill_ms, undo_ms, redo_ms, select_ms, outline_ms, outline.size() / 2, fill_selected_ms,
+	# The fills gave every hex a random variant: close to the worst case for run-length rows.
+	var path: String = "user://benchmark_large_map.hexmer"
+	t = Time.get_ticks_msec()
+	var save_error: String = MapSerializer.save_file(path, map)
+	var save_ms: int = Time.get_ticks_msec() - t
+	var file_kb: int = FileAccess.get_file_as_bytes(path).size() / 1024
+	t = Time.get_ticks_msec()
+	var loaded := MapSerializer.load_file(path)
+	var load_ms: int = Time.get_ticks_msec() - t
+	DirAccess.remove_absolute(path)
+	if not save_error.is_empty() or not loaded.ok():
+		push_error("save/load failed: %s%s" % [save_error, loaded.error])
+
+	print("%d x %d: create+fill_layer %d | renderer setup %d | fill %d | undo %d | redo %d | select all %d | outline %d (%d segs) | fill in selection %d | save %d (%d KB) | load %d  (ms)" % [
+		n, n, create_ms, renderers_ms, fill_ms, undo_ms, redo_ms, select_ms, outline_ms, outline.size() / 2, fill_selected_ms, save_ms, file_kb, load_ms,
 	])
 	renderer.free()
 	grid_renderer.free()

@@ -40,7 +40,7 @@
   - Renderer frees old chunks immediately (no orphan nodes after a rebuild).
 - [x] Manual acceptance check in the Windows editor.
 
-## Milestone 2 — Sprite painting and layers (in progress)
+## Milestone 2 — Sprite painting and layers — done (manual acceptance passed)
 - [x] Step 1: core map data + terrain library, 65 tests green
   - `TerrainDefinition` (Resource): id, display name, category, placeholder colour, sprite
     variants (wrap on out-of-range index; none → placeholder).
@@ -139,13 +139,13 @@
     active terrain. One undo step.
   - Palette: Fill button (panel widened to 240 px); InputMap `tool_fill` G. Picking a terrain
     keeps Fill active (switches to Paint from Select/Erase as before).
-- [ ] Manual check in the Windows editor (step 6: selection + fill).
+- [x] Manual check in the Windows editor (step 6: selection + fill).
 - [x] Automated acceptance test, 169 tests green: `test_milestone2_acceptance.gd` drives the
   main scene through palette/layer-panel signals: paints water, fills desert inside a
   selection, paints forest on Natural objects, adds a layer with snow, erases forest; checks
   layer separation and that several sprite textures are drawn; undoes all 6 steps back to
   the exact starting map and redoes them to the exact finished map.
-- [ ] Milestone 2 manual acceptance in the Windows editor.
+- [x] Milestone 2 manual acceptance in the Windows editor.
 - [x] Large-map storage refactor, 178 tests green
   - `MapCell` codes: an int per cell (0 = empty, terrain index << 16 | variant). Terrain
     indexes are interned process-wide, a runtime detail never written to files.
@@ -172,6 +172,27 @@
   Generated deterministically by `tools/generate_placeholder_sprites.gd`
   (`godot --headless --path . -s res://tools/generate_placeholder_sprites.gd`, then `--import`).
   Square, orientation-agnostic textures: the renderer should UV-map them onto the hex polygon.
+
+## Milestone 3 — Project persistence (in progress)
+- [x] Step 1: `MapSerializer` (`scripts/core/`), 195 tests green
+  - Versioned JSON (`format_version` 1, `.hexmer`), documented in `docs/FILE_FORMAT.md`:
+    map size/orientation/hex size, seed (as a string: JSON numbers lose precision above
+    2^53), metadata, terrain sources, a terrain ID table, layers (id, name, visible,
+    locked) with one run-length string per even-r row (`count:terrain:variant`), and a
+    free-form `editor` object for camera/preferences.
+  - `to_dict` / `to_json` (deterministic: same map ⇒ same text), `save_file` (writes
+    `.tmp` then renames, so a failed save keeps the old file), `from_json` / `from_dict` /
+    `load_file` return a `LoadResult` (`map`, `editor_state`, `error`). The whole file is
+    validated first; any problem fails the load with a message naming the field/layer/row.
+    Newer format versions are refused. Unknown terrain IDs are kept.
+  - `MapData.metadata`, `MapData.terrain_sources`; `MapLayer.set_all_codes()` for bulk loads.
+  - 1000 × 1000 with random variants everywhere: save 0.77 s (3 MB), load 0.69 s
+    (`tools/benchmark_large_map.gd`).
+- [ ] Step 2: New / Open / Save / Save As in the editor (file dialogs, unsaved-changes
+  prompt, error dialog on bad files, camera saved in `editor`).
+- [ ] Step 3: PNG export (full resolution, off-screen/chunked; transparent option).
+- [ ] Milestone 3 manual acceptance.
+- Generator settings will be added to the format in Milestone 4.
 
 ## Known issues
 - Bounds are always even-r. Flat-top maps therefore come out slanted, not rectangular,

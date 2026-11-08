@@ -22,6 +22,12 @@ const DEFAULT_LAYER_NAMES: Array[String] = [
 var grid: HexGrid
 var layout: HexLayout
 var map_seed: int = 0
+## Free-form map metadata saved with the project (e.g. "name", "description"). Values must
+## be JSON-compatible (String, number, bool, Array, Dictionary).
+var metadata: Dictionary = {}
+## Terrain library folders this map's terrain IDs come from (e.g.
+## [constant TerrainRegistry.STARTER_TERRAIN_DIR]). Saved as resource references.
+var terrain_sources: Array[String] = []
 
 var _layers: Array[MapLayer] = []
 var _next_layer_id: int = 1

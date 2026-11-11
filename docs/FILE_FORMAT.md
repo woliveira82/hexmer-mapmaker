@@ -7,6 +7,7 @@ Project files are UTF-8 JSON with the extension `.hexmer`. Written and read by
 | `format_version` | Changes |
 |---|---|
 | 1 | First version: map settings, metadata, terrain sources, terrain table, layers with run-length cell rows, editor state. |
+| 2 | Optional `generation` object: settings of the last procedural generation applied. Version 1 files still load (no generation settings). |
 
 Files with a higher `format_version` than the app supports are refused with an error
 (never partially loaded). When the format changes, bump `FORMAT_VERSION`, keep reading
@@ -15,7 +16,7 @@ older versions, and add a row above.
 ## Example
 ```json
 {
-	"format_version": 1,
+	"format_version": 2,
 	"app": "Hexmer - Map Maker",
 	"map": {
 		"width": 4,
@@ -36,6 +37,12 @@ older versions, and add a row above.
 			"rows": ["2:1:0 1:0:0 1:2:2", "3:0:0 1:1:1"]
 		}
 	],
+	"generation": {
+		"seed": "12345", "land_ratio": 0.45, "continent_count": 3, "continent_size": 0.5,
+		"mountain_density": 0.4, "forest_density": 0.5, "river_frequency": 0.4,
+		"lake_frequency": 0.3, "smoothness": 0.5, "temperature_bias": 0, "moisture_bias": 0,
+		"variation": 0.5
+	},
 	"editor": {}
 }
 ```
@@ -43,7 +50,7 @@ older versions, and add a row above.
 ## Fields
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `format_version` | integer | yes | File format version (currently 1). |
+| `format_version` | integer | yes | File format version (currently 2). |
 | `app` | string | no | Writer name; informational only. |
 | `map.width`, `map.height` | integer 1–4096 | yes | Map size in even-r offset columns × rows (width × height ≤ 16 777 216). |
 | `map.orientation` | `"pointy_top"` \| `"flat_top"` | yes | Hex orientation. |
@@ -58,6 +65,7 @@ older versions, and add a row above.
 | `layers[].visible` | bool | no (default true) | Layer shown. |
 | `layers[].locked` | bool | no (default false) | Layer locked against editing. |
 | `layers[].rows` | list of `height` strings | yes | Cell content, see below. |
+| `generation` | object | no (default `{}`) | Settings of the last procedural generation applied to the map, empty if it was never generated (see below). |
 | `editor` | object | no | Editor/camera preferences, kept as-is. The editor writes `"camera": {"position": [x, y], "zoom": z}` (map-space centre, 1.0 = 100 %) and restores it on open; missing or malformed values just fit the map. |
 
 Unknown extra keys are ignored.
@@ -75,6 +83,16 @@ hex, one hex of terrain 2 variant 2.
 
 Even-r offset `(col, row)` converts to axial as `q = col - (row + (row & 1)) / 2` (integer division), `r = row`.
 Bounds are always even-r for now (flat-top maps included); see `docs/PROGRESS.md`.
+
+## Generation settings
+`generation` holds the generator settings (`GenerationSettings.to_dict()`): `seed` (a decimal
+string, like `map.seed`), `land_ratio`, `continent_count` (0–12), `continent_size`,
+`mountain_density`, `forest_density`, `river_frequency`, `lake_frequency`, `smoothness`,
+`variation` (0–1), `temperature_bias` and `moisture_bias` (−1 to 1). Whole numbers are written
+as integers. Missing or out-of-range values fall back to defaults / are clamped when used;
+the object itself is kept as saved. Generation is deterministic, so with the same generator
+and terrain/biome library these settings reproduce the generated map; the editor uses that
+to tell manual edits apart from generated hexes ("Keep edits").
 
 ## Missing terrains and sprites
 Terrain IDs are kept exactly as saved even if no loaded terrain definition matches them;

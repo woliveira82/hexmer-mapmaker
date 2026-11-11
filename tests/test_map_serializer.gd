@@ -28,6 +28,7 @@ func _make_map(orientation: HexLayout.HexOrientation) -> MapData:
 	map.set_layer_locked(layers[4].id, true)
 	map.map_seed = 9007199254740993  # 2^53 + 1: not representable as a JSON number
 	map.metadata = {"name": "Test map", "tags": ["a", "b"]}
+	map.generation = {"seed": "9007199254740993", "land_ratio": 0.45, "continent_count": 3}
 	map.terrain_sources = [TerrainRegistry.STARTER_TERRAIN_DIR]
 	return map
 
@@ -47,6 +48,7 @@ func _describe(map: MapData) -> Dictionary:
 		"hex_size": map.layout.hex_size,
 		"seed": map.map_seed,
 		"metadata": map.metadata,
+		"generation": map.generation,
 		"sources": map.terrain_sources,
 		"layers": layers,
 	}
@@ -234,6 +236,22 @@ func test_rejects_bad_map_settings() -> void:
 	var missing := _valid()
 	missing.erase("map")
 	_assert_fails(missing, "\"map\"")
+
+
+func test_generation_settings_round_trip() -> void:
+	var data := _valid()
+	var version_1 := _load_dict(data)
+	assert_true(version_1.ok(), version_1.error)
+	assert_eq(version_1.map.generation, {}, "format 1 files have no generation settings")
+	var settings := {"seed": "18446744073709", "land_ratio": 0.6, "continent_count": 4}
+	data["format_version"] = MapSerializer.FORMAT_VERSION
+	data["generation"] = settings
+	var loaded := _load_dict(data)
+	assert_true(loaded.ok(), loaded.error)
+	assert_eq(loaded.map.generation, settings)
+	assert_eq(MapSerializer.to_dict(loaded.map)["generation"], settings, "written back unchanged")
+	data["generation"] = [1, 2]
+	_assert_fails(data, "\"generation\"")
 
 
 func test_rejects_bad_terrain_lists() -> void:

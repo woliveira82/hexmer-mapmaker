@@ -5,7 +5,7 @@ class_name MapSerializer
 ## IDs are kept as-is (the renderer shows a placeholder for them).
 
 ## Current file format version. Files with a higher version are refused.
-const FORMAT_VERSION: int = 1
+const FORMAT_VERSION: int = 2
 ## Project file extension (without the dot).
 const FILE_EXTENSION: String = "hexmer"
 const APP_NAME: String = "Hexmer - Map Maker"
@@ -69,6 +69,7 @@ static func to_dict(map: MapData, editor_state: Dictionary = {}) -> Dictionary:
 		"terrain_sources": sources,
 		"terrains": terrain_ids,
 		"layers": layers,
+		"generation": _whole_numbers_as_ints(map.generation),
 		"editor": editor_state.duplicate(true),
 	}
 
@@ -156,6 +157,7 @@ static func _read_map(root: Dictionary, errors: PackedStringArray) -> MapData:
 	var hex_size: Vector2 = _read_hex_size(section, errors)
 	var map_seed: int = _read_seed(section, errors)
 	var metadata: Dictionary = _dict(root, "metadata", errors, false)
+	var generation: Dictionary = _dict(root, "generation", errors, false)
 	var sources: Array[String] = _string_array(root, "terrain_sources", errors, false)
 	var terrains: Array[String] = _string_array(root, "terrains", errors, true)
 	if root.has("editor") and not root["editor"] is Dictionary:
@@ -171,6 +173,7 @@ static func _read_map(root: Dictionary, errors: PackedStringArray) -> MapData:
 	var map := MapData.new(grid, HexLayout.new(orientation, hex_size))
 	map.map_seed = map_seed
 	map.metadata = metadata
+	map.generation = _whole_numbers_as_ints(generation)
 	map.terrain_sources = sources
 	_read_layers(root, map, terrains, errors)
 	return map if errors.is_empty() else null
@@ -391,6 +394,17 @@ static func _dict(
 		errors.append("\"%s\" must be an object." % key)
 		return {}
 	return dict[key]
+
+
+## Returns a copy of [param dict] whose whole-number floats are ints. JSON reads every number
+## as a float; this keeps integer settings integers, so save → load → save gives the same text.
+static func _whole_numbers_as_ints(dict: Dictionary) -> Dictionary:
+	var result: Dictionary = dict.duplicate(true)
+	for key: Variant in result:
+		var value: Variant = result[key]
+		if value is float and is_finite(value) and value == floorf(value) and absf(value) < 9.0e15:
+			result[key] = int(value)
+	return result
 
 
 static func _string_array(

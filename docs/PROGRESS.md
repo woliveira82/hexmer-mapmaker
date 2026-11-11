@@ -230,7 +230,6 @@
     at the largest allowed scale.
   - File menu: Export PNG… (`file_export_png`, Ctrl+E).
 - [x] Milestone 3 manual acceptance (including PNG export) in the Windows editor.
-- Generator settings will be added to the format in Milestone 4.
 
 ## Milestone 4 — Procedural generation (in progress)
 - [x] Step 1: generator core (`scripts/generation/`), 246 tests green
@@ -259,11 +258,28 @@
   - Tests: identical output for the same seed and settings (also after `randomize()`),
     different output for other seeds/settings, exact land ratio, full base coverage with
     valid variants, mountain/forest/river controls, climate biases, tiny maps, biome lookup.
-- [ ] Step 2: Generate panel (preview, then apply as one undo step; keep or replace manual
-  edits), generator settings saved in the project file.
+- [x] Step 2a: applying a generation, settings in the project file, 257 tests green
+  - `GenerateCommand` (`scripts/tools/`): applies a `GenerationResult` as one undo step to the
+    "Base terrain" (falls back to the bottom layer), "Terrain details" and "Natural objects"
+    layers; locked or missing layers are skipped and listed. Records the settings and seed on
+    the map (`MapData.generation`, `map_seed`); undo restores them.
+  - Modes: REPLACE overwrites the target layers. KEEP_EDITS keeps manual edits: hexes whose
+    terrain differs from the previous generation, which `previous_result()` regenerates from
+    the saved settings (generation is deterministic). A never-generated map treats the base
+    layer's most common terrain as background fill and keeps everything else. Variants are
+    ignored when comparing.
+  - `EditorController.apply_generation()`.
+  - File format 2: optional `generation` object (format 1 still loads). Whole numbers in it are
+    written and read as ints, so save → load → save gives the same text.
+  - 1000 × 600: building the command 0.2–0.4 s, applying 0.1 s (generation itself 2.8 s).
+- [ ] Step 2b: Generate panel: settings controls, preview, Replace / Keep edits, apply.
 - [ ] Milestone 4 manual acceptance.
 
 ## Known issues
+- "Keep edits" relies on regenerating the previous generation: after a generator change in a
+  later app version, or with a different terrain/biome library, every changed hex counts as
+  a manual edit and is kept (nothing is lost, but less gets regenerated). Generating only
+  inside a selection is not supported yet.
 - The terrain palette now lists 12 terrains; on short windows it may run past the bottom
   (no scrolling yet).
 - PNG export runs on the main thread: the window freezes (with an "Exporting…" notice) for

@@ -309,6 +309,15 @@ func set_layer_locked(layer_id: int, is_locked: bool) -> bool:
 	return map.set_layer_locked(layer_id, is_locked)
 
 
+# --- Generation -----------------------------------------------------------------------------
+
+## Applies a generated map ([GenerateCommand]) as one undo step (finishing any stroke first).
+## Returns false if it changes nothing.
+func apply_generation(command: GenerateCommand) -> bool:
+	end_stroke()
+	return undo_stack.execute(command)
+
+
 # --- Undo -----------------------------------------------------------------------------------
 
 ## Undoes the latest edit (finishing any stroke first). Returns false if nothing to undo.

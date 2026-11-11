@@ -232,7 +232,40 @@
 - [x] Milestone 3 manual acceptance (including PNG export) in the Windows editor.
 - Generator settings will be added to the format in Milestone 4.
 
+## Milestone 4 — Procedural generation (in progress)
+- [x] Step 1: generator core (`scripts/generation/`), 246 tests green
+  - Six new starter terrains with placeholder sprites: ocean, hills, river (transparent
+    overlay for the details layer), tundra, swamp, jungle. Added to the end of the sprite
+    tool's list, so the existing sprites are byte-identical.
+  - `BiomeDefinition` (Resource): temperature/moisture range, weighted base terrains,
+    forest terrain + share. `BiomeRegistry`: loads `resources/biomes/`, 64 × 64 climate lookup
+    table (nearest range, ties to the first). Ten starter biomes: polar, tundra, boreal, cold
+    steppe, temperate forest, wetland, steppe, desert, savanna, tropical jungle.
+  - `GenerationSettings`: seed, land ratio, continent count/size, mountain, forest, river and
+    lake amounts, smoothness, temperature/moisture bias, variation; `to_dict` / `apply_dict`
+    (clamped, seed as a string) for saving later.
+  - `MapGenerator.generate(grid, settings, biomes, terrains) -> GenerationResult`: passes
+    elevation (continent cones + fractal noise, land threshold at the exact land-ratio
+    quantile) → ocean / shallow water (blurred land mask) → temperature (latitude, height,
+    noise, bias) and moisture (noise, nearby water, bias) → biome + base terrain (patchy noise
+    over the biome's weights) → mountains / hills (top elevation + ridged noise quantiles) →
+    rivers (steepest descent from high ground to water, joining rivers, may end in lakes) and
+    extra lakes → forests (clustered noise under each biome's share; never on water, mountains
+    or rivers) → random sprite variants. All randomness from one seeded
+    `RandomNumberGenerator`; noise seeds come from it.
+  - `GenerationResult`: elevation / temperature / moisture / biome fields and cell codes for
+    the base, details (rivers) and natural objects (forests) layers; land, river, lake counts.
+  - Timings: 100 × 60 in 48 ms, 300 × 180 in 0.25 s, 1000 × 600 in 2.5 s.
+  - Tests: identical output for the same seed and settings (also after `randomize()`),
+    different output for other seeds/settings, exact land ratio, full base coverage with
+    valid variants, mountain/forest/river controls, climate biases, tiny maps, biome lookup.
+- [ ] Step 2: Generate panel (preview, then apply as one undo step; keep or replace manual
+  edits), generator settings saved in the project file.
+- [ ] Milestone 4 manual acceptance.
+
 ## Known issues
+- The terrain palette now lists 12 terrains; on short windows it may run past the bottom
+  (no scrolling yet).
 - PNG export runs on the main thread: the window freezes (with an "Exporting…" notice) for
   big images, up to ~10 s at the size limit. Could move to a thread (stamps on the main thread,
   blending off it). Images above 16384 px per side need tiled PNG writing (Milestone 5).

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="TerrainDefinition" format=3]
+
+[ext_resource type="Script" path="res://scripts/core/terrain_definition.gd" id="1_terrain"]
+[ext_resource type="Texture2D" path="res://resources/sprite_packs/placeholder/hills_0.png" id="2_hills0"]
+[ext_resource type="Texture2D" path="res://resources/sprite_packs/placeholder/hills_1.png" id="3_hills1"]
+
+[resource]
+script = ExtResource("1_terrain")
+id = &"hills"
+display_name = "Hills"
+category = "Mountains"
+color = Color(0.52, 0.62, 0.34, 1)
+variants = Array[Texture2D]([ExtResource("2_hills0"), ExtResource("3_hills1")])

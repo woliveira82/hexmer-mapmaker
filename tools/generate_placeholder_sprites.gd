@@ -6,7 +6,12 @@ extends SceneTree
 const OUTPUT_DIR: String = "res://resources/sprite_packs/placeholder"
 const SIZE: int = 64
 const VARIANTS: int = 2
-const TERRAINS: Array[String] = ["grassland", "forest", "mountains", "water", "desert", "snow"]
+## Append new terrains at the end: each terrain's seed comes from its index, so existing
+## sprites stay byte-identical.
+const TERRAINS: Array[String] = [
+	"grassland", "forest", "mountains", "water", "desert", "snow",
+	"ocean", "hills", "river", "tundra", "swamp", "jungle",
+]
 
 
 func _init() -> void:
@@ -102,6 +107,70 @@ func _draw_snow(image: Image, rng: RandomNumberGenerator) -> void:
 		var flake: Color = Color(1.0, 1.0, 1.0)
 		_line(image, p + Vector2i(-2, 0), p + Vector2i(2, 0), flake)
 		_line(image, p + Vector2i(0, -2), p + Vector2i(0, 2), flake)
+
+
+func _draw_ocean(image: Image, rng: RandomNumberGenerator) -> void:
+	_fill_speckled(image, rng, Color(0.10, 0.25, 0.52), 0.03)
+	for i: int in 7:
+		var p := _random_point(rng, 6)
+		var length: int = rng.randi_range(8, 14)
+		for x: int in length:
+			var y: int = p.y + roundi(sin(TAU * float(x) / length) * 1.5)
+			_plot(image, Vector2i(p.x + x, y), Color(0.24, 0.42, 0.70))
+
+
+func _draw_hills(image: Image, rng: RandomNumberGenerator) -> void:
+	_fill_speckled(image, rng, Color(0.55, 0.66, 0.36), 0.05)
+	for i: int in 3:
+		var center := Vector2i(rng.randi_range(14, 50), rng.randi_range(26, 50))
+		var radius: int = rng.randi_range(9, 13)
+		for y: int in range(-radius, 1):
+			for x: int in range(-radius, radius + 1):
+				if x * x + y * y * 3 <= radius * radius:
+					var lit: bool = x < -y / 2
+					_plot(image, center + Vector2i(x, y), Color(0.62, 0.72, 0.40) if lit else Color(0.44, 0.54, 0.28))
+
+
+## Transparent overlay: a winding stream, drawn over the base terrain on a details layer.
+func _draw_river(image: Image, rng: RandomNumberGenerator) -> void:
+	image.fill(Color(0, 0, 0, 0))
+	var phase: float = rng.randf() * TAU
+	var amplitude: float = rng.randf_range(4.0, 8.0)
+	for y: int in SIZE:
+		var x: int = 32 + roundi(sin(phase + y * 0.15) * amplitude)
+		for dx: int in range(-6, 7):
+			var bank: bool = absi(dx) >= 5
+			_plot(image, Vector2i(x + dx, y), Color(0.35, 0.30, 0.20, 0.8) if bank else Color(0.25, 0.52, 0.85))
+		if rng.randf() < 0.2:
+			_plot(image, Vector2i(x + rng.randi_range(-3, 3), y), Color(0.70, 0.85, 1.0))
+
+
+func _draw_tundra(image: Image, rng: RandomNumberGenerator) -> void:
+	_fill_speckled(image, rng, Color(0.66, 0.68, 0.58), 0.05)
+	for i: int in 6:
+		_disc(image, _random_point(rng, 8), rng.randi_range(2, 4), Color(0.88, 0.91, 0.94))
+	for i: int in 14:
+		var p := _random_point(rng, 4)
+		_line(image, p, p + Vector2i(0, -2), Color(0.50, 0.52, 0.36))
+
+
+func _draw_swamp(image: Image, rng: RandomNumberGenerator) -> void:
+	_fill_speckled(image, rng, Color(0.36, 0.42, 0.26), 0.05)
+	for i: int in 6:
+		_disc(image, _random_point(rng, 10), rng.randi_range(3, 6), Color(0.24, 0.36, 0.34))
+	for i: int in 16:
+		var p := _random_point(rng, 4)
+		_line(image, p, p + Vector2i(rng.randi_range(-1, 1), -4), Color(0.50, 0.58, 0.28))
+
+
+func _draw_jungle(image: Image, rng: RandomNumberGenerator) -> void:
+	_fill_speckled(image, rng, Color(0.08, 0.30, 0.12), 0.05)
+	for i: int in 12:
+		var p := _random_point(rng, 8)
+		var radius: int = rng.randi_range(5, 8)
+		_disc(image, p, radius, Color(0.06, 0.40, 0.14))
+		_disc(image, p + Vector2i(-1, -1), radius - 2, Color(0.16, 0.56, 0.20))
+		_line(image, p, p + Vector2i(radius, -radius / 2), Color(0.30, 0.66, 0.24))
 
 
 # --- Drawing helpers ------------------------------------------------------------------------

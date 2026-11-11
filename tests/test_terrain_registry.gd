@@ -38,6 +38,7 @@ func test_starter_terrains_load() -> void:
 	var registry := TerrainRegistry.create_starter()
 	assert_eq(registry.ids(), [
 		&"grassland", &"forest", &"mountains", &"water", &"desert", &"snow",
+		&"ocean", &"hills", &"river", &"tundra", &"swamp", &"jungle",
 	] as Array[StringName])
 	for id: StringName in registry.ids():
 		var definition: TerrainDefinition = registry.get_definition(id)

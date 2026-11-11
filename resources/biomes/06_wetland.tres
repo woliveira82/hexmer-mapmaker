@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="BiomeDefinition" format=3]
+
+[ext_resource type="Script" path="res://scripts/generation/biome_definition.gd" id="1_biome"]
+
+[resource]
+script = ExtResource("1_biome")
+id = &"wetland"
+display_name = "Wetland"
+min_temperature = 0.45
+max_temperature = 0.7
+min_moisture = 0.75
+max_moisture = 1.0
+terrains = Array[StringName]([&"grassland", &"swamp"])
+terrain_weights = Array[float]([2.0, 1.0])
+forest_terrain = &"forest"
+forest_chance = 0.4

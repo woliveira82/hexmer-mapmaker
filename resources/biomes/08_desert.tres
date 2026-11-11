@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="BiomeDefinition" format=3]
+
+[ext_resource type="Script" path="res://scripts/generation/biome_definition.gd" id="1_biome"]
+
+[resource]
+script = ExtResource("1_biome")
+id = &"desert"
+display_name = "Desert"
+min_temperature = 0.7
+max_temperature = 1.0
+min_moisture = 0.0
+max_moisture = 0.3
+terrains = Array[StringName]([&"desert"])
+terrain_weights = Array[float]([1.0])
+forest_terrain = &""
+forest_chance = 0.0

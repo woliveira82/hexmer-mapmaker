@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="TerrainDefinition" format=3]
+
+[ext_resource type="Script" path="res://scripts/core/terrain_definition.gd" id="1_terrain"]
+[ext_resource type="Texture2D" path="res://resources/sprite_packs/placeholder/swamp_0.png" id="2_swamp0"]
+[ext_resource type="Texture2D" path="res://resources/sprite_packs/placeholder/swamp_1.png" id="3_swamp1"]
+
+[resource]
+script = ExtResource("1_terrain")
+id = &"swamp"
+display_name = "Swamp"
+category = "Wetlands"
+color = Color(0.34, 0.41, 0.26, 1)
+variants = Array[Texture2D]([ExtResource("2_swamp0"), ExtResource("3_swamp1")])

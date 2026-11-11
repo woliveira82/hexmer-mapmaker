@@ -107,7 +107,7 @@ func test_palette_drives_painting_and_undo() -> void:
 	var controller: EditorController = main.get("_controller")
 	var palette: TerrainPalette = main.get_node("UI/TerrainPalette")
 	var map: MapData = main.get("_map")
-	assert_eq(palette.get_terrain_ids().size(), 6)
+	assert_eq(palette.get_terrain_ids(), TerrainRegistry.create_starter().ids(), "palette lists every starter terrain")
 	palette.terrain_selected.emit(&"water")
 	assert_eq(controller.active_terrain, &"water")
 	assert_eq(controller.active_tool, EditorController.Tool.PAINT, "picking terrain switches to Paint")

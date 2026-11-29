@@ -28,6 +28,9 @@ var metadata: Dictionary = {}
 ## Terrain library folders this map's terrain IDs come from (e.g.
 ## [constant TerrainRegistry.STARTER_TERRAIN_DIR]). Saved as resource references.
 var terrain_sources: Array[String] = []
+## Sprite pack folders (absolute paths, see [SpritePack]) this map uses, in load order.
+## Saved relative to the project file where possible.
+var sprite_packs: Array[String] = []
 ## Settings of the last procedural generation applied to this map (JSON-compatible, as
 ## written by [code]GenerationSettings.to_dict()[/code]); empty if it was never generated.
 ## Saved with the project so the generation can be reproduced.

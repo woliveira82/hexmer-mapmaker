@@ -8,6 +8,7 @@ Project files are UTF-8 JSON with the extension `.hexmer`. Written and read by
 |---|---|
 | 1 | First version: map settings, metadata, terrain sources, terrain table, layers with run-length cell rows, editor state. |
 | 2 | Optional `generation` object: settings of the last procedural generation applied. Version 1 files still load (no generation settings). |
+| 3 | Optional `sprite_packs` list: external sprite pack folders the map uses. Older files still load (no packs). |
 
 Files with a higher `format_version` than the app supports are refused with an error
 (never partially loaded). When the format changes, bump `FORMAT_VERSION`, keep reading
@@ -16,7 +17,7 @@ older versions, and add a row above.
 ## Example
 ```json
 {
-	"format_version": 2,
+	"format_version": 3,
 	"app": "Hexmer - Map Maker",
 	"map": {
 		"width": 4,
@@ -27,6 +28,7 @@ older versions, and add a row above.
 	},
 	"metadata": { "name": "My map" },
 	"terrain_sources": ["res://resources/terrain"],
+	"sprite_packs": ["packs/fantasy", "D:/art/hex_forests"],
 	"terrains": ["water", "forest"],
 	"layers": [
 		{
@@ -50,7 +52,7 @@ older versions, and add a row above.
 ## Fields
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `format_version` | integer | yes | File format version (currently 2). |
+| `format_version` | integer | yes | File format version (currently 3). |
 | `app` | string | no | Writer name; informational only. |
 | `map.width`, `map.height` | integer 1–4096 | yes | Map size in even-r offset columns × rows (width × height ≤ 16 777 216). |
 | `map.orientation` | `"pointy_top"` \| `"flat_top"` | yes | Hex orientation. |
@@ -58,6 +60,7 @@ older versions, and add a row above.
 | `map.seed` | string (decimal integer) | no (default `"0"`) | Map seed. A string, because JSON numbers lose precision above 2^53; a plain integer number is also accepted. |
 | `metadata` | object | no | Free-form map metadata (`name`, `description`, …), kept as-is. |
 | `terrain_sources` | list of strings | no | Terrain library folders (Godot resource paths) the terrain IDs come from. |
+| `sprite_packs` | list of non-empty strings | no (default `[]`) | Sprite pack folders (see below) in load order; later packs win. Written relative to the project file's folder when they share a drive/root (`/` separators), absolute otherwise. Relative paths are resolved against the project file's folder when loading. |
 | `terrains` | list of unique, non-empty strings | yes | Terrain table: the terrain IDs used, numbered from **1** in list order. Numbered in order of first use when saving. |
 | `layers` | non-empty list | yes | Layers bottom first (index 0 is drawn first). |
 | `layers[].id` | integer ≥ 1, unique | yes | Stable layer ID. New layers get IDs above the highest loaded one. |
@@ -93,6 +96,46 @@ as integers. Missing or out-of-range values fall back to defaults / are clamped 
 the object itself is kept as saved. Generation is deterministic, so with the same generator
 and terrain/biome library these settings reproduce the generated map; the editor uses that
 to tell manual edits apart from generated hexes ("Keep edits").
+
+## Sprite packs
+A sprite pack is a plain folder on disk (outside the app) loaded at runtime by
+`scripts/core/sprite_pack.gd` (`SpritePack`). It is not part of the project file; the file
+only stores the folder path.
+
+**Naming convention.** Each `.png` or `.webp` named `<terrain_id>_<n>` is variant `n` of
+that terrain (variants ordered by number); `<terrain_id>.png` alone is one variant. IDs use
+lowercase letters, digits and `_`, starting with a letter (`pine_forest_0.png`). Other
+image names are skipped with a warning; non-image files are ignored. Sprites over
+2048 px on a side are skipped. Subfolders are not read.
+
+**Optional `pack.json`.**
+```json
+{
+	"name": "Fantasy pack",
+	"terrains": [
+		{"id": "volcano", "name": "Volcano", "category": "Mountains", "color": "#a03020"},
+		{"id": "lava", "variants": ["lava_dark.png", "lava_bright.png"]},
+		{"id": "water", "name": "Sea"}
+	]
+}
+```
+| Field | Meaning |
+|---|---|
+| `name` | Pack name shown to the user (default: folder name). |
+| `terrains[].id` | Terrain ID (required). |
+| `terrains[].name` / `category` | Palette name and category. |
+| `terrains[].color` | Placeholder colour `#rrggbb` (used when a sprite is missing, and in low-detail views and the generation preview). |
+| `terrains[].variants` | Explicit sprite files, in variant order. Without it, the naming convention is used for that ID. |
+
+A broken `pack.json` (invalid JSON, `terrains` not a list) fails the whole pack; bad
+entries, missing files and unreadable images are skipped with a warning.
+
+**Applying a pack.** A terrain whose ID already exists is **re-skinned**: the pack's
+sprites (if it has any) and the manifest fields it sets replace the existing ones, the
+rest is kept, and the ID is unchanged, so existing maps and the generator use the new art.
+A new ID becomes a new terrain: name from the ID (`pine_forest` → "Pine Forest"), category
+"Imported" and the average colour of its first sprite, unless the manifest says otherwise.
+A new ID with neither sprites nor a colour is skipped.
 
 ## Missing terrains and sprites
 Terrain IDs are kept exactly as saved even if no loaded terrain definition matches them;

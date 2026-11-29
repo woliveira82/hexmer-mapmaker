@@ -231,7 +231,7 @@
   - File menu: Export PNG… (`file_export_png`, Ctrl+E).
 - [x] Milestone 3 manual acceptance (including PNG export) in the Windows editor.
 
-## Milestone 4 — Procedural generation (in progress)
+## Milestone 4 — Procedural generation — done (manual acceptance passed)
 - [x] Step 1: generator core (`scripts/generation/`), 246 tests green
   - Six new starter terrains with placeholder sprites: ocean, hills, river (transparent
     overlay for the details layer), tundra, swamp, jungle. Added to the end of the sprite
@@ -290,7 +290,26 @@
     reopen (settings restored), regenerate with the same seed and settings on a new map ⇒
     identical layers; painting on the generated map and regenerating with Keep edits keeps it.
   - 1000 × 600 preview ≈ 3.5 s (generation 2.8 s, command 0.3 s, image 0.4 s).
-- [ ] Milestone 4 manual acceptance.
+- [x] Milestone 4 manual acceptance in the Windows editor.
+
+## Milestone 5 — Polish and extensibility (in progress)
+- Design (agreed): packs are external folders; naming convention `<terrain_id>_<n>.png/.webp`
+  plus optional `pack.json`; a pack terrain with an existing ID re-skins it (later packs win);
+  packs are stored in the project file (relative where possible) and in an app-wide library.
+- [x] Step 1a: sprite pack core, 290 tests green
+  - `SpritePack` (`scripts/core/`): `load_folder()` reads the convention files and optional
+    manifest (name, per-terrain name/category/colour/explicit variants) into `Entry`s with
+    `ImageTexture`s loaded at runtime (`Image.load_from_file`). Bad files/entries become
+    `warnings`; a missing folder or broken manifest sets `error`. Sprites over 2048 px are
+    skipped. New terrains without a colour get their first sprite's alpha-weighted average.
+    `relative_path()` / `resolve_path()` for project-relative pack paths (drive-aware).
+  - `TerrainRegistry.replace()` (keeps palette position) and `apply_pack()` → `PackChanges`
+    (added / re-skinned). Re-skins copy the definition, never modify the shared `.tres`.
+  - `MapData.sprite_packs` (absolute paths). File format 3: optional `sprite_packs`, written
+    relative to the project file's folder by `save_file`, resolved on `load_file`.
+    Documented in `docs/FILE_FORMAT.md` ("Sprite packs").
+- [ ] Step 1b: Import sprite pack… (folder dialog), app-wide pack library in `user://`, loading
+  a map's packs on open with missing-pack warnings, palette/renderer refresh.
 
 ## Known issues
 - Generation runs on the main thread: previews of large maps freeze the window for a few

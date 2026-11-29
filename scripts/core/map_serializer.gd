@@ -5,7 +5,7 @@ class_name MapSerializer
 ## IDs are kept as-is (the renderer shows a placeholder for them).
 
 ## Current file format version. Files with a higher version are refused.
-const FORMAT_VERSION: int = 2
+const FORMAT_VERSION: int = 3
 ## Project file extension (without the dot).
 const FILE_EXTENSION: String = "hexmer"
 const APP_NAME: String = "Hexmer - Map Maker"
@@ -41,8 +41,9 @@ class LoadResult:
 # --- Saving ---------------------------------------------------------------------------------
 
 ## Returns [param map] as a JSON-compatible Dictionary. [param editor_state] (camera,
-## preferences) is stored alongside it unchanged. The same map always gives the same output.
-static func to_dict(map: MapData, editor_state: Dictionary = {}) -> Dictionary:
+## preferences) is stored alongside it unchanged. Sprite pack paths are written relative to
+## folder [param project_dir] when given and possible. The same map always gives the same output.
+static func to_dict(map: MapData, editor_state: Dictionary = {}, project_dir: String = "") -> Dictionary:
 	var terrain_ids: Array[String] = []
 	var file_indexes: Dictionary[int, int] = {}  # runtime terrain index -> file index
 	var layers: Array[Dictionary] = []
@@ -55,6 +56,9 @@ static func to_dict(map: MapData, editor_state: Dictionary = {}) -> Dictionary:
 			"rows": _encode_rows(layer, map.grid, terrain_ids, file_indexes),
 		})
 	var sources: Array[String] = map.terrain_sources.duplicate()
+	var packs: Array[String] = []
+	for pack_path: String in map.sprite_packs:
+		packs.append(pack_path if project_dir.is_empty() else SpritePack.relative_path(pack_path, project_dir))
 	return {
 		"format_version": FORMAT_VERSION,
 		"app": APP_NAME,
@@ -67,6 +71,7 @@ static func to_dict(map: MapData, editor_state: Dictionary = {}) -> Dictionary:
 		},
 		"metadata": map.metadata.duplicate(true),
 		"terrain_sources": sources,
+		"sprite_packs": packs,
 		"terrains": terrain_ids,
 		"layers": layers,
 		"generation": _whole_numbers_as_ints(map.generation),
@@ -75,8 +80,8 @@ static func to_dict(map: MapData, editor_state: Dictionary = {}) -> Dictionary:
 
 
 ## Returns [param map] as JSON text (tab-indented; one line per cell row).
-static func to_json(map: MapData, editor_state: Dictionary = {}) -> String:
-	return JSON.stringify(to_dict(map, editor_state), "\t", false)
+static func to_json(map: MapData, editor_state: Dictionary = {}, project_dir: String = "") -> String:
+	return JSON.stringify(to_dict(map, editor_state, project_dir), "\t", false)
 
 
 ## Writes [param map] to [param path]. Writes a temporary file first and then replaces the
@@ -86,7 +91,7 @@ static func save_file(path: String, map: MapData, editor_state: Dictionary = {})
 	var file := FileAccess.open(temp_path, FileAccess.WRITE)
 	if file == null:
 		return "Could not write \"%s\": %s" % [path, error_string(FileAccess.get_open_error())]
-	file.store_string(to_json(map, editor_state))
+	file.store_string(to_json(map, editor_state, path.get_base_dir()))
 	var write_error: Error = file.get_error()
 	file.close()
 	if write_error != OK:
@@ -108,20 +113,22 @@ static func load_file(path: String) -> LoadResult:
 	var text: String = FileAccess.get_file_as_string(path)
 	if text.is_empty() and FileAccess.get_open_error() != OK:
 		return _failure("Could not read \"%s\": %s" % [path, error_string(FileAccess.get_open_error())])
-	return from_json(text)
+	return from_json(text, path.get_base_dir())
 
 
-## Parses JSON [param text] into a map.
-static func from_json(text: String) -> LoadResult:
+## Parses JSON [param text] into a map. Relative sprite pack paths are resolved against
+## folder [param project_dir].
+static func from_json(text: String, project_dir: String = "") -> LoadResult:
 	var json := JSON.new()
 	if json.parse(text) != OK:
 		return _failure("Not a valid map file: JSON error on line %d: %s." % [
 			json.get_error_line(), json.get_error_message()])
-	return from_dict(json.data)
+	return from_dict(json.data, project_dir)
 
 
-## Builds a map from parsed JSON [param data], validating every field.
-static func from_dict(data: Variant) -> LoadResult:
+## Builds a map from parsed JSON [param data], validating every field. Relative sprite pack
+## paths are resolved against folder [param project_dir].
+static func from_dict(data: Variant, project_dir: String = "") -> LoadResult:
 	if not data is Dictionary:
 		return _failure("Not a Hexmer map file (expected a JSON object).")
 	var root: Dictionary = data
@@ -135,7 +142,7 @@ static func from_dict(data: Variant) -> LoadResult:
 			APP_NAME, version, FORMAT_VERSION])
 
 	var errors := PackedStringArray()
-	var map: MapData = _read_map(root, errors)
+	var map: MapData = _read_map(root, project_dir, errors)
 	if not errors.is_empty():
 		return _failure(errors[0])
 	var result := LoadResult.new()
@@ -145,7 +152,7 @@ static func from_dict(data: Variant) -> LoadResult:
 	return result
 
 
-static func _read_map(root: Dictionary, errors: PackedStringArray) -> MapData:
+static func _read_map(root: Dictionary, project_dir: String, errors: PackedStringArray) -> MapData:
 	var section: Dictionary = _dict(root, "map", errors, true)
 	if not errors.is_empty():
 		return null
@@ -159,10 +166,14 @@ static func _read_map(root: Dictionary, errors: PackedStringArray) -> MapData:
 	var metadata: Dictionary = _dict(root, "metadata", errors, false)
 	var generation: Dictionary = _dict(root, "generation", errors, false)
 	var sources: Array[String] = _string_array(root, "terrain_sources", errors, false)
+	var packs: Array[String] = _string_array(root, "sprite_packs", errors, false)
 	var terrains: Array[String] = _string_array(root, "terrains", errors, true)
 	if root.has("editor") and not root["editor"] is Dictionary:
 		errors.append("\"editor\" must be an object.")
 	if not errors.is_empty():
+		return null
+	if packs.has(""):
+		errors.append("\"sprite_packs\" has an empty path.")
 		return null
 	for i: int in terrains.size():
 		if terrains[i].is_empty() or terrains.find(terrains[i]) != i:
@@ -175,6 +186,8 @@ static func _read_map(root: Dictionary, errors: PackedStringArray) -> MapData:
 	map.metadata = metadata
 	map.generation = _whole_numbers_as_ints(generation)
 	map.terrain_sources = sources
+	for pack_path: String in packs:
+		map.sprite_packs.append(SpritePack.resolve_path(pack_path, project_dir))
 	_read_layers(root, map, terrains, errors)
 	return map if errors.is_empty() else null
 

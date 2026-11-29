@@ -272,10 +272,31 @@
   - File format 2: optional `generation` object (format 1 still loads). Whole numbers in it are
     written and read as ints, so save → load → save gives the same text.
   - 1000 × 600: building the command 0.2–0.4 s, applying 0.1 s (generation itself 2.8 s).
-- [ ] Step 2b: Generate panel: settings controls, preview, Replace / Keep edits, apply.
+- [x] Step 2b: Generate dialog, 270 tests green
+  - `GenerateDialog` (`scripts/ui/`, in `main.tscn`): Map menu → Generate… (`map_generate`,
+    Ctrl+G). Map size (read-only; changed in Map settings), seed + Random, the 11 generator
+    settings (percent spin boxes; continents 0–12; temperature/moisture −100 to 100 %),
+    "Keep manual edits" (default) / "Replace everything".
+  - Preview: `GenerationPreview` (`scripts/rendering/`) draws one pixel per hex in terrain
+    colours from `GenerateCommand.codes_after()` for the visible layers, so it shows exactly
+    what Apply writes, Keep edits included. Summary: land %, rivers, lakes, hexes changed,
+    manual edits kept, locked/missing layers. Maps up to 100 000 hexes preview automatically
+    0.25 s after a change; larger ones use the Preview button ("Generating…" while it runs).
+  - Apply is enabled only while the preview matches the settings; it runs the previewed
+    command as one undo step ("Generate map") and warns about skipped layers. Reopening the
+    dialog shows the map's saved generation settings.
+  - `TopBar` has a Map menu (`press_map_item()`); File/Map menus share `_fill_menu()`.
+  - `test_generate_dialog.gd` covers the Milestone 4 acceptance headless: generate, save,
+    reopen (settings restored), regenerate with the same seed and settings on a new map ⇒
+    identical layers; painting on the generated map and regenerating with Keep edits keeps it.
+  - 1000 × 600 preview ≈ 3.5 s (generation 2.8 s, command 0.3 s, image 0.4 s).
 - [ ] Milestone 4 manual acceptance.
 
 ## Known issues
+- Generation runs on the main thread: previews of large maps freeze the window for a few
+  seconds (1000 × 600 ≈ 3.5 s). Could move to a thread (the generator has no scene access).
+- The generation preview ignores the even-r half-hex row shift and draws hexes as square
+  pixels stretched to the map's aspect ratio.
 - "Keep edits" relies on regenerating the previous generation: after a generator change in a
   later app version, or with a different terrain/biome library, every changed hex counts as
   a manual edit and is kept (nothing is lost, but less gets regenerated). Generating only

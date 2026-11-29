@@ -30,6 +30,8 @@ var skipped_layers: Array[String] = []
 var kept_hexes: int = 0
 
 var _cell_commands: Array[SetCellsCommand] = []
+## Layer ID → its codes after the command, for the target layers it writes.
+var _layer_after: Dictionary[int, PackedInt32Array] = {}
 var _before_generation: Dictionary
 var _after_generation: Dictionary
 var _before_seed: int
@@ -123,6 +125,15 @@ func get_description() -> String:
 	return "Generate map"
 
 
+## Returns the codes (by grid index) layer [param layer_id] will hold after [method do]:
+## for previews. Layers the command doesn't write keep their current codes.
+func codes_after(layer_id: int) -> PackedInt32Array:
+	if _layer_after.has(layer_id):
+		return _layer_after[layer_id].duplicate()
+	var layer: MapLayer = map.get_layer(layer_id)
+	return layer.get_codes() if layer != null else PackedInt32Array()
+
+
 ## Returns the number of hexes changed, over all layers.
 func hex_count() -> int:
 	var total: int = 0
@@ -182,5 +193,7 @@ func _add_layer_changes(layer: MapLayer, generated: PackedInt32Array, baseline: 
 			indices.append(i)
 			before.append(code)
 			after.append(generated[i])
+			current[i] = generated[i]  # current is a copy: it becomes the layer after do()
+	_layer_after[layer.id] = current
 	if not indices.is_empty():
 		_cell_commands.append(SetCellsCommand.from_codes(map, layer.id, get_description(), indices, before, after))

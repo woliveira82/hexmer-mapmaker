@@ -14,6 +14,7 @@ const ACTION_REDO: StringName = &"edit_redo"
 @export var default_terrain: StringName = &"grassland"
 
 var _registry: TerrainRegistry
+var _biomes: BiomeRegistry
 var _map: MapData
 var _controller: EditorController
 ## Terrain folders already loaded into [member _registry].
@@ -30,11 +31,13 @@ var _loaded_sources: Array[String] = []
 @onready var _top_bar: TopBar = $UI/TopBar
 @onready var _files: ProjectFiles = $ProjectFiles
 @onready var _export_dialog: ExportDialog = $ExportDialog
+@onready var _generate_dialog: GenerateDialog = $GenerateDialog
 
 
 func _ready() -> void:
 	_registry = TerrainRegistry.create_starter()
 	_loaded_sources.append(TerrainRegistry.STARTER_TERRAIN_DIR)
+	_biomes = BiomeRegistry.create_starter()
 	# Closing the window goes through the unsaved-changes prompt (see _notification).
 	get_tree().auto_accept_quit = false
 	_map = _make_map()
@@ -166,6 +169,8 @@ func _connect_files() -> void:
 	_top_bar.quit_requested.connect(_request_quit)
 	_top_bar.export_png_requested.connect(show_export_dialog)
 	_export_dialog.export_finished.connect(_on_export_finished)
+	_top_bar.generate_requested.connect(show_generate_dialog)
+	_generate_dialog.apply_requested.connect(_on_generation_apply)
 
 
 func _input(event: InputEvent) -> void:
@@ -225,6 +230,18 @@ func _notification(what: int) -> void:
 ## Opens the Export PNG options for the current map.
 func show_export_dialog() -> void:
 	_export_dialog.open_for(_map, _registry, _files.document.display_name().get_basename() + ".png")
+
+
+## Opens the Generate map dialog for the current map.
+func show_generate_dialog() -> void:
+	_controller.end_stroke()
+	_generate_dialog.open_for(_map, _registry, _biomes)
+
+
+func _on_generation_apply(command: GenerateCommand) -> void:
+	_controller.apply_generation(command)
+	if not command.skipped_layers.is_empty():
+		_files.show_message("Generate map", "Not changed (locked or missing layers): %s." % ", ".join(command.skipped_layers))
 
 
 func _on_export_finished(path: String, size: Vector2i, error: String) -> void:

@@ -12,6 +12,7 @@
 [ext_resource type="PackedScene" path="res://scenes/editor/top_bar.tscn" id="10_top_bar"]
 [ext_resource type="Script" path="res://scripts/ui/project_files.gd" id="11_files"]
 [ext_resource type="Script" path="res://scripts/ui/export_dialog.gd" id="12_export"]
+[ext_resource type="Script" path="res://scripts/ui/generate_dialog.gd" id="13_generate"]
 
 [node name="Main" type="Node2D" unique_id=1211738723]
 script = ExtResource("1_main")
@@ -59,3 +60,7 @@ script = ExtResource("11_files")
 [node name="ExportDialog" type="ConfirmationDialog" parent="."]
 visible = false
 script = ExtResource("12_export")
+
+[node name="GenerateDialog" type="ConfirmationDialog" parent="."]
+visible = false
+script = ExtResource("13_generate")

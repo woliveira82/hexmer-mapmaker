@@ -1,8 +1,9 @@
 class_name TopBar
 extends PanelContainer
-## Top menu bar: the File menu (New / Open / Save / Save As / Export PNG / Quit) and the document title.
-## Menu shortcuts come from the InputMap actions in [constant ITEM_ACTIONS]; the menu button
-## handles them, so they work whenever the bar is visible.
+## Top menu bar: the File menu (New / Open / Save / Save As / Export PNG / Quit), the Map menu
+## (Generate) and the document title. Menu shortcuts come from the InputMap actions in
+## [constant ITEM_ACTIONS] / [constant MAP_ITEM_ACTIONS]; the menu buttons handle them, so they
+## work whenever the bar is visible.
 
 signal new_requested
 signal open_requested
@@ -10,8 +11,10 @@ signal save_requested
 signal save_as_requested
 signal export_png_requested
 signal quit_requested
+signal generate_requested
 
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS, EXPORT_PNG, QUIT }
+enum MapItem { GENERATE }
 
 ## Items preceded by a separator.
 const SEPARATED_ITEMS: Array[FileItem] = [FileItem.EXPORT_PNG, FileItem.QUIT]
@@ -33,23 +36,23 @@ const ITEM_ACTIONS: Dictionary[FileItem, StringName] = {
 	FileItem.QUIT: &"file_quit",
 }
 
+const MAP_ITEM_LABELS: Dictionary[MapItem, String] = {
+	MapItem.GENERATE: "Generate…",
+}
+const MAP_ITEM_ACTIONS: Dictionary[MapItem, StringName] = {
+	MapItem.GENERATE: &"map_generate",
+}
+
 @onready var _file_menu: MenuButton = %FileMenu
+@onready var _map_menu: MenuButton = %MapMenu
 @onready var _title_label: Label = %TitleLabel
 
 
 func _ready() -> void:
-	var popup: PopupMenu = _file_menu.get_popup()
-	popup.clear()
-	for item: FileItem in ITEM_LABELS:
-		if SEPARATED_ITEMS.has(item):
-			popup.add_separator()
-		popup.add_item(ITEM_LABELS[item], item)
-		var action: StringName = ITEM_ACTIONS[item]
-		if InputMap.has_action(action):
-			var shortcut := Shortcut.new()
-			shortcut.events = InputMap.action_get_events(action)
-			popup.set_item_shortcut(popup.get_item_index(item), shortcut)
-	popup.id_pressed.connect(press_item)
+	_fill_menu(_file_menu.get_popup(), ITEM_LABELS, ITEM_ACTIONS, SEPARATED_ITEMS)
+	_file_menu.get_popup().id_pressed.connect(press_item)
+	_fill_menu(_map_menu.get_popup(), MAP_ITEM_LABELS, MAP_ITEM_ACTIONS, [])
+	_map_menu.get_popup().id_pressed.connect(press_map_item)
 
 
 ## Shows [param text] (the document name) in the bar.
@@ -60,6 +63,33 @@ func set_title(text: String) -> void:
 ## Returns the shown document title.
 func get_title() -> String:
 	return _title_label.text
+
+
+## Returns the Map menu's popup.
+func get_map_popup() -> PopupMenu:
+	return _map_menu.get_popup()
+
+
+## Acts as if Map menu item [param item] was chosen.
+func press_map_item(item: int) -> void:
+	match item:
+		MapItem.GENERATE:
+			generate_requested.emit()
+
+
+## Adds [param labels] (item ID → text) to [param popup], with shortcuts from the InputMap
+## actions in [param actions] and a separator before the IDs in [param separated].
+func _fill_menu(popup: PopupMenu, labels: Dictionary, actions: Dictionary, separated: Array) -> void:
+	popup.clear()
+	for item: int in labels:
+		if separated.has(item):
+			popup.add_separator()
+		popup.add_item(labels[item], item)
+		var action: StringName = actions[item]
+		if InputMap.has_action(action):
+			var shortcut := Shortcut.new()
+			shortcut.events = InputMap.action_get_events(action)
+			popup.set_item_shortcut(popup.get_item_index(item), shortcut)
 
 
 ## Returns the File menu's popup.

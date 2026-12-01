@@ -37,6 +37,7 @@ var _loaded_sources: Array[String] = []
 @onready var _files: ProjectFiles = $ProjectFiles
 @onready var _export_dialog: ExportDialog = $ExportDialog
 @onready var _generate_dialog: GenerateDialog = $GenerateDialog
+@onready var _pack_dialog: SpritePackDialog = $SpritePackDialog
 
 
 func _ready() -> void:
@@ -44,6 +45,7 @@ func _ready() -> void:
 	_loaded_sources.append(TerrainRegistry.STARTER_TERRAIN_DIR)
 	_biomes = BiomeRegistry.create_starter()
 	_packs = SpritePackLibrary.new(_registry, sprite_pack_list_path)
+	_packs.base_loader = _load_base_terrains
 	var startup_report: SpritePackLibrary.LoadReport = _packs.load_remembered()
 	# Closing the window goes through the unsaved-changes prompt (see _notification).
 	get_tree().auto_accept_quit = false
@@ -128,11 +130,42 @@ func import_sprite_pack(path: String) -> bool:
 		_map.sprite_packs.append(result.pack.path)
 		_files.document.mark_dirty()
 	_refresh_terrains()
+	_refresh_pack_dialog()
 	var lines: Array[String] = ["Imported \"%s\": %d new terrains, %d re-skinned." % [
 		result.pack.name, result.changes.added.size(), result.changes.reskinned.size()]]
 	lines.append_array(_limited(result.pack.warnings))
 	_files.show_message("Import sprite pack", "\n".join(lines))
 	return true
+
+
+## Reads the pack in folder [param path] from disk again and redraws. Shows an error if it
+## no longer loads (it is then unloaded). Returns true on success.
+func reload_sprite_pack(path: String) -> bool:
+	var result: SpritePackLibrary.ImportResult = _packs.reload(path)
+	_refresh_terrains()
+	_refresh_pack_dialog()
+	if not result.pack.ok():
+		_files.show_message("Could not reload sprite pack", result.pack.error)
+		return false
+	return true
+
+
+## Removes the pack in folder [param path]: unloads and forgets it and removes it from the
+## map (an unsaved change). Hexes using its terrains keep their data.
+func remove_sprite_pack(path: String) -> void:
+	_packs.remove(path)
+	var normalized: String = path.replace("\\", "/").simplify_path()
+	if _map.sprite_packs.has(normalized):
+		_map.sprite_packs.erase(normalized)
+		_files.document.mark_dirty()
+	_refresh_terrains()
+	_refresh_pack_dialog()
+
+
+## Opens the sprite pack manager.
+func show_sprite_pack_dialog() -> void:
+	_pack_dialog.set_packs(_packs.pack_infos(_map.sprite_packs))
+	_pack_dialog.popup_centered()
 
 
 ## Returns the session's sprite pack library.
@@ -213,6 +246,10 @@ func _connect_files() -> void:
 	_top_bar.export_png_requested.connect(show_export_dialog)
 	_top_bar.import_sprite_pack_requested.connect(_files.request_import_pack)
 	_files.sprite_pack_folder_selected.connect(import_sprite_pack)
+	_top_bar.sprite_packs_requested.connect(show_sprite_pack_dialog)
+	_pack_dialog.import_requested.connect(_files.request_import_pack)
+	_pack_dialog.reload_requested.connect(reload_sprite_pack)
+	_pack_dialog.remove_requested.connect(remove_sprite_pack)
 	_export_dialog.export_finished.connect(_on_export_finished)
 	_top_bar.generate_requested.connect(show_generate_dialog)
 	_generate_dialog.apply_requested.connect(_on_generation_apply)
@@ -337,8 +374,18 @@ func _load_terrain_sources(sources: Array[String]) -> Array[String]:
 	return missing
 
 
-## Shows the terrain library's current state: palette entries and the map's sprites.
+## Fills an empty registry with the starter terrains and loaded terrain folders (the base
+## that sprite packs are applied on).
+func _load_base_terrains(registry: TerrainRegistry) -> void:
+	for source: String in _loaded_sources:
+		registry.load_directory(source)
+
+
+## Shows the terrain library's current state: palette entries and the map's sprites. If the
+## active terrain is gone (its pack was removed), the first terrain becomes active.
 func _refresh_terrains() -> void:
+	if not _registry.has(_controller.active_terrain) and not _registry.ids().is_empty():
+		_controller.active_terrain = _registry.ids()[0]
 	_palette.set_terrains(_registry)
 	_palette.set_terrain(_controller.active_terrain)
 	_terrain_renderer.redraw_all()
@@ -354,6 +401,11 @@ func _pack_report_lines(report: SpritePackLibrary.LoadReport) -> Array[String]:
 		lines.append("Sprite pack not loaded: %s" % failure)
 	lines.append_array(_limited(report.warnings))
 	return lines
+
+
+func _refresh_pack_dialog() -> void:
+	if _pack_dialog.visible:
+		_pack_dialog.set_packs(_packs.pack_infos(_map.sprite_packs))
 
 
 func _report_packs(title: String, report: SpritePackLibrary.LoadReport) -> void:

@@ -323,14 +323,29 @@
     placeholders, and save back unchanged). Problems with remembered packs are shown once
     after startup.
   - `Main.sprite_pack_list_path` export (tests use their own list file).
-- [ ] Milestone 5 step 1 manual check: import a folder of PNGs, re-skin a starter terrain,
-  save, reopen.
+- [x] Manual check in the Windows editor (step 1: import a folder of PNGs, re-skin a starter
+  terrain, save, reopen, missing pack).
+- [x] Step 1c: sprite pack manager, 308 tests green
+  - File → Sprite Packs… (`file_sprite_packs`, Ctrl+Shift+I) opens `SpritePackDialog`
+    (`scripts/ui/`, in `main.tscn`): one row per remembered pack, then the map's other packs:
+    name, terrain count, used by (Library / This map), status (Loaded / Folder not found /
+    Error: …), folder path as tooltip and under the list. Import… / Reload / Remove… (Reload
+    and Remove need a selection). Remove asks for confirmation. The dialog only emits
+    signals; `Main.reload_sprite_pack()` / `remove_sprite_pack()` do the work and refresh it.
+  - `SpritePackLibrary` caches loaded packs and rebuilds the registry (`TerrainRegistry.clear()`
+    + `base_loader` for starter terrains and terrain folders + remaining packs in load order),
+    so `remove()` drops the pack's new terrains and undoes its re-skins exactly, and `reload()`
+    re-reads one pack from disk keeping its place in the order (a folder that no longer loads
+    is unloaded; a missing one loads once it is back). Re-importing a loaded folder reloads it.
+    `pack_infos()` describes packs for the list.
+  - Removing a pack also removes it from the map (unsaved change); hexes keep their terrain IDs
+    and show placeholders. If the active terrain disappears, the first terrain becomes active.
 
 ## Known issues
-- Sprite packs: no manager UI to see or remove remembered packs (`SpritePackLibrary.forget()`
-  exists). Applied packs stay for the session, so a re-skin also shows on maps that don't list
-  the pack until restart. Pack subfolders are not read. The palette is a flat list (categories
-  only in tooltips).
+- Sprite packs: remembered (library) packs apply to every map, so their re-skins also show on
+  maps that don't list them; a pack loaded only by an opened map stays loaded for the session
+  (remove it in Sprite Packs… to unload it). Pack subfolders are not read. The palette is a flat
+  list (categories only in tooltips).
 - Generation runs on the main thread: previews of large maps freeze the window for a few
   seconds (1000 × 600 ≈ 3.5 s). Could move to a thread (the generator has no scene access).
 - The generation preview ignores the even-r half-hex row shift and draws hexes as square

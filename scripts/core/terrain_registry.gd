@@ -52,7 +52,9 @@ func apply_pack(pack: SpritePack) -> PackChanges:
 			definition = existing.duplicate() as TerrainDefinition
 		else:
 			if entry.variants.is_empty() and not entry.has_color:
-				pack.warnings.append("Terrain \"%s\" has no sprites or colour; skipped." % entry.id)
+				var warning: String = "Terrain \"%s\" has no sprites or colour; skipped." % entry.id
+				if not pack.warnings.has(warning):
+					pack.warnings.append(warning)
 				continue
 			definition = TerrainDefinition.new()
 			definition.id = entry.id
@@ -72,6 +74,12 @@ func apply_pack(pack: SpritePack) -> PackChanges:
 		else:
 			changes.added.append(entry.id)
 	return changes
+
+
+## Removes every definition (e.g. before rebuilding the library).
+func clear() -> void:
+	_definitions.clear()
+	_order.clear()
 
 
 ## Returns the definition for [param id], or null if it is not registered.

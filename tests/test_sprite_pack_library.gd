@@ -246,3 +246,183 @@ func test_missing_pack_on_open_keeps_data_and_warns() -> void:
 	assert_eq(map.get_cell(map.get_layers()[0].id, Vector2i(2, 2)).terrain_id, &"volcano", "data kept")
 	assert_true(_files().save_to(project))
 	assert_eq(FileAccess.get_file_as_string(project), saved, "saved back unchanged")
+
+
+# --- Reload / remove ------------------------------------------------------------------------
+
+## A library over a registry whose base is one "grassland" terrain without sprites.
+func _library_with_base() -> SpritePackLibrary:
+	var library := SpritePackLibrary.new(TerrainRegistry.new(), LIST)
+	library.base_loader = func(registry: TerrainRegistry) -> void:
+		var grass := TerrainDefinition.new()
+		grass.id = &"grassland"
+		grass.color = Color.GREEN
+		registry.register(grass)
+	library.base_loader.call(library.get("_registry"))
+	return library
+
+
+func _registry_of(library: SpritePackLibrary) -> TerrainRegistry:
+	return library.get("_registry")
+
+
+func test_remove_undoes_reskins_and_drops_new_terrains() -> void:
+	var library := _library_with_base()
+	var first: String = _make_pack("first", {"grassland_0.png": Color.RED, "oak_0.png": Color.GREEN})
+	var second: String = _make_pack("second", {"grassland_0.png": Color.BLUE, "grassland_1.png": Color.BLUE})
+	library.import_folder(first)
+	library.import_folder(second)
+	var registry: TerrainRegistry = _registry_of(library)
+	assert_eq(registry.get_definition(&"grassland").variants.size(), 2, "second pack wins")
+	assert_true(library.remove(second))
+	assert_eq(registry.get_definition(&"grassland").variants.size(), 1, "first pack's re-skin is back")
+	assert_true(registry.has(&"oak"))
+	assert_eq(library.remembered(), [first] as Array[String])
+	assert_true(library.remove(first))
+	assert_eq(registry.get_definition(&"grassland").variants.size(), 0, "base sprites are back")
+	assert_false(registry.has(&"oak"))
+	assert_eq(registry.ids(), [&"grassland"] as Array[StringName])
+	assert_false(library.remove(first), "already removed")
+
+
+func test_reload_picks_up_changes_and_keeps_load_order() -> void:
+	var library := _library_with_base()
+	var first: String = _make_pack("first", {"grassland_0.png": Color.RED})
+	var second: String = _make_pack("second", {"grassland_0.png": Color.BLUE, "grassland_1.png": Color.BLUE})
+	library.import_folder(first)
+	library.import_folder(second)
+	_make_pack("first", {"grassland_1.png": Color.RED, "grassland_2.png": Color.RED, "elm_0.png": Color.GREEN})
+	var result := library.reload(first)
+	assert_true(result.pack.ok())
+	assert_eq(result.changes.added, [&"elm"] as Array[StringName])
+	var registry: TerrainRegistry = _registry_of(library)
+	assert_true(registry.has(&"elm"), "new file picked up")
+	assert_eq(registry.get_definition(&"grassland").variants.size(), 2, "second pack still wins")
+	assert_eq(library.loaded(), [first, second] as Array[String], "order kept")
+
+
+func test_reload_of_a_deleted_folder_unloads_it() -> void:
+	var library := _library_with_base()
+	var path: String = _make_pack("gone_soon", {"oak_0.png": Color.GREEN})
+	library.import_folder(path)
+	_remove_dir(path)
+	var result := library.reload(path)
+	assert_false(result.pack.ok())
+	assert_false(_registry_of(library).has(&"oak"))
+	assert_false(library.is_loaded(path))
+	assert_eq(library.remembered(), [path] as Array[String], "still remembered until removed")
+	var info: SpritePackLibrary.PackInfo = library.pack_infos()[0]
+	assert_eq(info.status, SpritePackLibrary.Status.MISSING)
+	_make_pack("gone_soon", {"oak_0.png": Color.GREEN})
+	assert_true(library.reload(path).pack.ok(), "comes back once the folder exists again")
+	assert_true(_registry_of(library).has(&"oak"))
+
+
+func test_reimporting_a_loaded_folder_reloads_it() -> void:
+	var library := _library_with_base()
+	var path: String = _make_pack("again", {"oak_0.png": Color.GREEN})
+	library.import_folder(path)
+	_make_pack("again", {"oak_1.png": Color.GREEN})
+	var result := library.import_folder(path)
+	assert_eq(_registry_of(library).get_definition(&"oak").variants.size(), 2)
+	assert_eq(library.loaded(), [path] as Array[String])
+	assert_not_null(result.changes)
+
+
+func test_pack_infos() -> void:
+	var library := _library_with_base()
+	var kept: String = _make_pack("kept", {"oak_0.png": Color.GREEN, "elm_0.png": Color.GREEN})
+	library.import_folder(kept)
+	var from_map: String = _make_pack("from_map", {"ash_0.png": Color.GREEN})
+	var lost: String = ROOT.path_join("lost")
+	library.ensure_loaded([from_map, lost] as Array[String])
+	var infos: Array[SpritePackLibrary.PackInfo] = library.pack_infos([from_map, lost] as Array[String])
+	assert_eq(infos.size(), 3)
+	assert_eq(infos[0].path, kept)
+	assert_eq(infos[0].terrain_count, 2)
+	assert_true(infos[0].remembered)
+	assert_false(infos[0].in_map)
+	assert_eq(infos[1].path, from_map)
+	assert_true(infos[1].in_map)
+	assert_false(infos[1].remembered)
+	assert_eq(infos[2].status, SpritePackLibrary.Status.MISSING)
+	assert_string_contains(infos[2].error, "not found")
+
+
+# --- Sprite pack manager dialog -------------------------------------------------------------
+
+func _dialog() -> SpritePackDialog:
+	return _main.get_node("SpritePackDialog")
+
+
+func test_manager_lists_packs_and_reloads() -> void:
+	var path: String = _make_pack("listed", {"volcano_0.png": Color.RED})
+	SpritePackLibrary.new(TerrainRegistry.new(), LIST).import_folder(path)
+	_start_main()
+	var top_bar: TopBar = _main.get_node("UI/TopBar")
+	assert_ne(top_bar.get_file_popup().get_item_index(TopBar.FileItem.SPRITE_PACKS), -1)
+	top_bar.press_item(TopBar.FileItem.SPRITE_PACKS)
+	var dialog: SpritePackDialog = _dialog()
+	assert_true(dialog.visible)
+	assert_eq(dialog.row_count(), 1)
+	assert_eq(dialog.row_text(0, SpritePackDialog.Column.NAME), "listed")
+	assert_eq(dialog.row_text(0, SpritePackDialog.Column.TERRAINS), "1")
+	assert_eq(dialog.row_text(0, SpritePackDialog.Column.USED_BY), "Library, This map")
+	assert_eq(dialog.row_text(0, SpritePackDialog.Column.STATUS), "Loaded")
+	assert_true(dialog.get_button("Reload").disabled, "nothing selected")
+	assert_true(dialog.select_path(path))
+	assert_false(dialog.get_button("Reload").disabled)
+	_make_pack("listed", {"volcano_1.png": Color.RED, "ash_0.png": Color.GRAY})
+	dialog.get_button("Reload").pressed.emit()
+	assert_true(_palette_ids().has(&"ash"), "reloaded pack's new terrain is in the palette")
+	assert_eq(dialog.row_text(0, SpritePackDialog.Column.TERRAINS), "2", "list refreshed")
+	assert_eq(dialog.selected_path(), path, "selection kept")
+	dialog.hide()
+
+
+func test_manager_remove_after_confirmation() -> void:
+	var path: String = _make_pack("doomed", {"volcano_0.png": Color.RED, "grassland_0.png": Color.YELLOW})
+	_start_main()
+	var registry: TerrainRegistry = _main.call("get_registry")
+	var starter_grass: int = TerrainRegistry.create_starter().get_definition(&"grassland").variants.size()
+	_main.call("import_sprite_pack", path)
+	_files().get_message_dialog().hide()
+	_controller().active_terrain = &"volcano"
+	_controller().active_tool = EditorController.Tool.PAINT
+	_controller().primary_pressed(_controller().layout.hex_to_pixel(Vector2i(1, 1)))
+	_controller().primary_released()
+	assert_true(_files().save_to(ROOT.path_join("doomed.hexmer")))
+	_main.call("show_sprite_pack_dialog")
+	var dialog: SpritePackDialog = _dialog()
+	dialog.select_path(path)
+	dialog.get_button("Remove…").pressed.emit()
+	var confirm: ConfirmationDialog = dialog.get_confirm_dialog()
+	assert_true(confirm.visible)
+	assert_true(registry.has(&"volcano"), "nothing removed before confirming")
+	confirm.confirmed.emit()
+	confirm.hide()
+	assert_false(registry.has(&"volcano"))
+	assert_false(_palette_ids().has(&"volcano"))
+	assert_eq(registry.get_definition(&"grassland").variants.size(), starter_grass, "re-skin undone")
+	assert_ne(_controller().active_terrain, &"volcano", "active terrain moved off the removed one")
+	var map: MapData = _controller().map
+	assert_eq(map.sprite_packs.size(), 0)
+	assert_true(_files().document.is_dirty)
+	assert_eq(map.get_cell(map.get_layers()[0].id, Vector2i(1, 1)).terrain_id, &"volcano", "data kept")
+	assert_eq(dialog.row_count(), 0)
+	assert_eq(SpritePackLibrary.new(TerrainRegistry.new(), LIST).remembered().size(), 0, "forgotten")
+	dialog.hide()
+
+
+func test_manager_cancel_keeps_the_pack() -> void:
+	var path: String = _make_pack("safe", {"volcano_0.png": Color.RED})
+	_start_main()
+	_main.call("import_sprite_pack", path)
+	_files().get_message_dialog().hide()
+	_main.call("show_sprite_pack_dialog")
+	_dialog().ask_remove(path)
+	_dialog().get_confirm_dialog().canceled.emit()
+	_dialog().get_confirm_dialog().hide()
+	assert_true(_palette_ids().has(&"volcano"))
+	assert_eq(_controller().map.sprite_packs, [path] as Array[String])
+	_dialog().hide()

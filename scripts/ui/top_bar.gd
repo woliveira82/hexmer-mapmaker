@@ -1,6 +1,7 @@
 class_name TopBar
 extends PanelContainer
-## Top menu bar: the File menu (New / Open / Save / Save As / Export PNG / Quit), the Map menu
+## Top menu bar: the File menu (New / Open / Save / Save As / Import sprite pack / Export PNG /
+## Quit), the Map menu
 ## (Generate) and the document title. Menu shortcuts come from the InputMap actions in
 ## [constant ITEM_ACTIONS] / [constant MAP_ITEM_ACTIONS]; the menu buttons handle them, so they
 ## work whenever the bar is visible.
@@ -10,20 +11,22 @@ signal open_requested
 signal save_requested
 signal save_as_requested
 signal export_png_requested
+signal import_sprite_pack_requested
 signal quit_requested
 signal generate_requested
 
-enum FileItem { NEW, OPEN, SAVE, SAVE_AS, EXPORT_PNG, QUIT }
+enum FileItem { NEW, OPEN, SAVE, SAVE_AS, EXPORT_PNG, QUIT, IMPORT_SPRITE_PACK }
 enum MapItem { GENERATE }
 
 ## Items preceded by a separator.
-const SEPARATED_ITEMS: Array[FileItem] = [FileItem.EXPORT_PNG, FileItem.QUIT]
+const SEPARATED_ITEMS: Array[FileItem] = [FileItem.IMPORT_SPRITE_PACK, FileItem.QUIT]
 
 const ITEM_LABELS: Dictionary[FileItem, String] = {
 	FileItem.NEW: "New",
 	FileItem.OPEN: "Open…",
 	FileItem.SAVE: "Save",
 	FileItem.SAVE_AS: "Save As…",
+	FileItem.IMPORT_SPRITE_PACK: "Import Sprite Pack…",
 	FileItem.EXPORT_PNG: "Export PNG…",
 	FileItem.QUIT: "Quit",
 }
@@ -32,6 +35,7 @@ const ITEM_ACTIONS: Dictionary[FileItem, StringName] = {
 	FileItem.OPEN: &"file_open",
 	FileItem.SAVE: &"file_save",
 	FileItem.SAVE_AS: &"file_save_as",
+	FileItem.IMPORT_SPRITE_PACK: &"file_import_sprite_pack",
 	FileItem.EXPORT_PNG: &"file_export_png",
 	FileItem.QUIT: &"file_quit",
 }
@@ -108,6 +112,8 @@ func press_item(item: int) -> void:
 			save_requested.emit()
 		FileItem.SAVE_AS:
 			save_as_requested.emit()
+		FileItem.IMPORT_SPRITE_PACK:
+			import_sprite_pack_requested.emit()
 		FileItem.EXPORT_PNG:
 			export_png_requested.emit()
 		FileItem.QUIT:

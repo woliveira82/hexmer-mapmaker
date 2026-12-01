@@ -130,6 +130,11 @@ image names are skipped with a warning; non-image files are ignored. Sprites ove
 A broken `pack.json` (invalid JSON, `terrains` not a list) fails the whole pack; bad
 entries, missing files and unreadable images are skipped with a warning.
 
+**Where packs are remembered.** Besides the project's `sprite_packs`, the app keeps the
+folders imported with File → Import Sprite Pack… in `user://sprite_packs.json`
+(`{"packs": ["C:/art/fantasy", ...]}`), loads them at startup and lists them in new maps.
+Opening a map loads its packs too (missing folders are reported).
+
 **Applying a pack.** A terrain whose ID already exists is **re-skinned**: the pack's
 sprites (if it has any) and the manifest fields it sets replace the existing ones, the
 rest is kept, and the ID is unchanged, so existing maps and the generator use the new art.

@@ -308,10 +308,29 @@
   - `MapData.sprite_packs` (absolute paths). File format 3: optional `sprite_packs`, written
     relative to the project file's folder by `save_file`, resolved on `load_file`.
     Documented in `docs/FILE_FORMAT.md` ("Sprite packs").
-- [ ] Step 1b: Import sprite pack… (folder dialog), app-wide pack library in `user://`, loading
-  a map's packs on open with missing-pack warnings, palette/renderer refresh.
+- [x] Step 1b: importing packs in the editor, 300 tests green
+  - `SpritePackLibrary` (`scripts/tools/`): the session's packs. `import_folder()` applies a
+    pack and remembers it in `user://sprite_packs.json` (`{"packs": [...]}`); importing a
+    loaded folder again re-applies it (picks up edited sprites). `load_remembered()` at
+    startup, `ensure_loaded()` for a map's packs (each folder once per session; missing and
+    failed packs reported, not remembered), `forget()` (no UI yet).
+  - File → Import Sprite Pack… (`file_import_sprite_pack`, Ctrl+I): folder dialog (native where
+    supported) in `ProjectFiles`. `Main.import_sprite_pack()` records the pack in the map
+    (unsaved change), refreshes the palette (keeps the active terrain highlighted) and redraws
+    the map, then reports "N new terrains, M re-skinned" plus up to 8 warnings.
+  - New maps list the session's loaded packs. Opening a map loads its packs; missing folders
+    are reported with the other open warnings (their terrains keep their data, show
+    placeholders, and save back unchanged). Problems with remembered packs are shown once
+    after startup.
+  - `Main.sprite_pack_list_path` export (tests use their own list file).
+- [ ] Milestone 5 step 1 manual check: import a folder of PNGs, re-skin a starter terrain,
+  save, reopen.
 
 ## Known issues
+- Sprite packs: no manager UI to see or remove remembered packs (`SpritePackLibrary.forget()`
+  exists). Applied packs stay for the session, so a re-skin also shows on maps that don't list
+  the pack until restart. Pack subfolders are not read. The palette is a flat list (categories
+  only in tooltips).
 - Generation runs on the main thread: previews of large maps freeze the window for a few
   seconds (1000 × 600 ≈ 3.5 s). Could move to a thread (the generator has no scene access).
 - The generation preview ignores the even-r half-hex row shift and draws hexes as square

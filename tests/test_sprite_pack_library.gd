@@ -1,0 +1,248 @@
+extends GutTest
+## Sprite pack sessions: the remembered pack list, loading each folder once, and importing
+## packs through the main scene (File → Import Sprite Pack…), saving and reopening maps that
+## use them, and missing packs on open.
+
+const MainScene: PackedScene = preload("res://scenes/main/main.tscn")
+const ROOT: String = "user://test_sprite_pack_library"
+const LIST: String = ROOT + "/packs.json"
+
+var _main: Node2D
+
+
+func before_each() -> void:
+	_remove_dir(ROOT)
+	DirAccess.make_dir_recursive_absolute(ROOT)
+
+
+func after_all() -> void:
+	_remove_dir(ROOT)
+
+
+func _remove_dir(dir_path: String) -> void:
+	if not DirAccess.dir_exists_absolute(dir_path):
+		return
+	for sub: String in DirAccess.get_directories_at(dir_path):
+		_remove_dir(dir_path.path_join(sub))
+	for file: String in DirAccess.get_files_at(dir_path):
+		DirAccess.remove_absolute(dir_path.path_join(file))
+	DirAccess.remove_absolute(dir_path)
+
+
+## Creates a pack folder with solid-colour 8 × 8 sprites: {file_name: Color}.
+func _make_pack(folder: String, sprites: Dictionary) -> String:
+	var dir_path: String = ROOT.path_join(folder)
+	DirAccess.make_dir_recursive_absolute(dir_path)
+	for file_name: String in sprites:
+		var image := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+		image.fill(sprites[file_name])
+		image.save_png(dir_path.path_join(file_name))
+	return dir_path
+
+
+func _start_main() -> void:
+	_main = MainScene.instantiate()
+	_main.set("map_width", 12)
+	_main.set("map_height", 8)
+	_main.set("sprite_pack_list_path", LIST)
+	add_child_autofree(_main)
+
+
+func _controller() -> EditorController:
+	return _main.get("_controller")
+
+
+func _files() -> ProjectFiles:
+	return _main.get_node("ProjectFiles")
+
+
+func _palette_ids() -> Array[StringName]:
+	var list: ItemList = _main.get_node("UI/TerrainPalette").find_child("TerrainList", true, false)
+	var ids: Array[StringName] = []
+	for index: int in list.item_count:
+		ids.append(list.get_item_metadata(index))
+	return ids
+
+
+## Returns the sprite textures the terrain chunks draw.
+func _textures_drawn() -> Dictionary:
+	var renderer: TerrainRenderer = _main.get_node("TerrainRenderer")
+	var textures: Dictionary = {}
+	for chunk: TerrainChunk in renderer.get_chunks():
+		for batch: TerrainChunk.Batch in chunk.build_batches():
+			if batch.texture != null:
+				textures[batch.texture] = true
+	return textures
+
+
+# --- SpritePackLibrary ----------------------------------------------------------------------
+
+func test_import_remembers_the_folder() -> void:
+	var path: String = _make_pack("a", {"oak_0.png": Color.GREEN})
+	var library := SpritePackLibrary.new(TerrainRegistry.new(), LIST)
+	var result := library.import_folder(path)
+	assert_true(result.pack.ok(), result.pack.error)
+	assert_eq(result.changes.added, [&"oak"] as Array[StringName])
+	assert_eq(library.remembered(), [path] as Array[String])
+	assert_true(library.is_loaded(path))
+	var next_session := SpritePackLibrary.new(TerrainRegistry.new(), LIST)
+	assert_eq(next_session.remembered(), [path] as Array[String], "the list file is read back")
+	assert_false(next_session.is_loaded(path))
+	var report := next_session.load_remembered()
+	assert_true(report.changed)
+	assert_false(report.has_problems())
+	assert_true(next_session.is_loaded(path))
+
+
+func test_failed_import_is_not_remembered() -> void:
+	var library := SpritePackLibrary.new(TerrainRegistry.new(), LIST)
+	var result := library.import_folder(ROOT.path_join("nowhere"))
+	assert_false(result.pack.ok())
+	assert_null(result.changes)
+	assert_eq(library.remembered().size(), 0)
+	assert_false(FileAccess.file_exists(LIST))
+
+
+func test_ensure_loaded_applies_each_folder_once_and_reports_missing() -> void:
+	var path: String = _make_pack("b", {"oak_0.png": Color.GREEN, "Bad Name.png": Color.RED})
+	var registry := TerrainRegistry.new()
+	var library := SpritePackLibrary.new(registry, LIST)
+	var missing: String = ROOT.path_join("gone")
+	var report := library.ensure_loaded([path, missing] as Array[String])
+	assert_true(report.changed)
+	assert_eq(report.missing, [missing] as Array[String])
+	assert_eq(report.warnings.size(), 1)
+	assert_string_contains(report.warnings[0], "b: ")
+	assert_eq(library.loaded(), [path] as Array[String])
+	assert_eq(library.remembered().size(), 0, "packs opened with a map are not remembered")
+	var again := library.ensure_loaded([path] as Array[String])
+	assert_false(again.changed, "already loaded")
+	assert_false(again.has_problems())
+
+
+func test_forget_and_broken_list_file() -> void:
+	var path: String = _make_pack("c", {"oak_0.png": Color.GREEN})
+	var library := SpritePackLibrary.new(TerrainRegistry.new(), LIST)
+	library.import_folder(path)
+	assert_true(library.forget(path))
+	assert_false(library.forget(path))
+	assert_eq(SpritePackLibrary.new(TerrainRegistry.new(), LIST).remembered().size(), 0)
+	var file := FileAccess.open(LIST, FileAccess.WRITE)
+	file.store_string("[1, 2")
+	file.close()
+	assert_eq(SpritePackLibrary.new(TerrainRegistry.new(), LIST).remembered().size(), 0,
+		"a broken list means no remembered packs")
+
+
+# --- Through the main scene ----------------------------------------------------------------
+
+func test_menu_item_opens_the_folder_dialog() -> void:
+	_start_main()
+	var top_bar: TopBar = _main.get_node("UI/TopBar")
+	var popup: PopupMenu = top_bar.get_file_popup()
+	assert_ne(popup.get_item_index(TopBar.FileItem.IMPORT_SPRITE_PACK), -1)
+	assert_not_null(popup.get_item_shortcut(popup.get_item_index(TopBar.FileItem.IMPORT_SPRITE_PACK)))
+	var dialog: FileDialog = _files().get_pack_dialog()
+	assert_eq(dialog.file_mode, FileDialog.FILE_MODE_OPEN_DIR)
+	top_bar.press_item(TopBar.FileItem.IMPORT_SPRITE_PACK)
+	assert_true(dialog.visible)
+	dialog.hide()
+
+
+func test_import_adds_terrains_reskins_and_redraws() -> void:
+	_start_main()
+	var grass_before: Dictionary = _textures_drawn()
+	var path: String = _make_pack("fantasy", {
+		"volcano_0.png": Color.RED, "grassland_0.png": Color.YELLOW,
+	})
+	_files().sprite_pack_folder_selected.emit(path)
+	var registry: TerrainRegistry = _main.call("get_registry")
+	assert_true(registry.has(&"volcano"))
+	assert_eq(_palette_ids().back(), &"volcano", "palette lists the new terrain")
+	assert_true(_palette_ids().has(&"grassland"))
+	var drawn: Dictionary = _textures_drawn()
+	assert_true(drawn.has(registry.get_definition(&"grassland").variants[0]),
+		"the base layer's grassland now draws the pack sprite")
+	for texture: Variant in grass_before:
+		assert_false(drawn.has(texture), "old grassland sprites no longer drawn")
+	var map: MapData = _controller().map
+	assert_eq(map.sprite_packs, [path] as Array[String])
+	assert_true(_files().document.is_dirty, "recording the pack is an unsaved change")
+	var message: AcceptDialog = _files().get_message_dialog()
+	assert_true(message.visible)
+	assert_string_contains(message.dialog_text, "1 new terrains, 1 re-skinned")
+	message.hide()
+	_controller().active_terrain = &"volcano"
+	_controller().active_tool = EditorController.Tool.PAINT
+	_controller().primary_pressed(_controller().layout.hex_to_pixel(Vector2i(1, 1)))
+	_controller().primary_released()
+	assert_eq(map.get_cell(map.get_layers()[0].id, Vector2i(1, 1)).terrain_id, &"volcano")
+
+
+func test_import_error_is_shown() -> void:
+	_start_main()
+	assert_false(_main.call("import_sprite_pack", ROOT.path_join("nowhere")))
+	assert_string_contains(_files().get_message_dialog().dialog_text, "not found")
+	assert_eq(_controller().map.sprite_packs.size(), 0)
+	assert_false(_files().document.is_dirty)
+
+
+func test_remembered_packs_load_at_start_and_go_into_new_maps() -> void:
+	var path: String = _make_pack("kept", {"volcano_0.png": Color.RED})
+	SpritePackLibrary.new(TerrainRegistry.new(), LIST).import_folder(path)
+	_start_main()
+	assert_true(_palette_ids().has(&"volcano"))
+	assert_eq(_controller().map.sprite_packs, [path] as Array[String])
+
+
+func test_save_reopen_in_a_new_session_loads_the_maps_packs() -> void:
+	_start_main()
+	var path: String = _make_pack("world_pack", {"volcano_0.png": Color.RED})
+	_main.call("import_sprite_pack", path)
+	_files().get_message_dialog().hide()
+	_controller().active_terrain = &"volcano"
+	_controller().active_tool = EditorController.Tool.PAINT
+	_controller().primary_pressed(_controller().layout.hex_to_pixel(Vector2i(2, 2)))
+	_controller().primary_released()
+	var project: String = ROOT.path_join("world.hexmer")
+	assert_true(_files().save_to(project))
+	assert_eq(JSON.parse_string(FileAccess.get_file_as_string(project))["sprite_packs"], ["world_pack"],
+		"stored relative to the project")
+	_main.free()
+	DirAccess.remove_absolute(LIST)  # A fresh install: the app doesn't remember the pack.
+
+	_start_main()
+	assert_false(_palette_ids().has(&"volcano"))
+	assert_true(_files().open_path(project))
+	assert_true(_palette_ids().has(&"volcano"), "the map's pack was loaded on open")
+	assert_false(_files().get_message_dialog().visible, "no warnings")
+	var registry: TerrainRegistry = _main.call("get_registry")
+	assert_true(_textures_drawn().has(registry.get_definition(&"volcano").variants[0]))
+
+
+func test_missing_pack_on_open_keeps_data_and_warns() -> void:
+	_start_main()
+	var path: String = _make_pack("lost", {"volcano_0.png": Color.RED})
+	_main.call("import_sprite_pack", path)
+	_files().get_message_dialog().hide()
+	_controller().active_terrain = &"volcano"
+	_controller().active_tool = EditorController.Tool.PAINT
+	_controller().primary_pressed(_controller().layout.hex_to_pixel(Vector2i(2, 2)))
+	_controller().primary_released()
+	var project: String = ROOT.path_join("lost.hexmer")
+	_files().save_to(project)
+	var saved: String = FileAccess.get_file_as_string(project)
+	_main.free()
+	_remove_dir(path)
+	DirAccess.remove_absolute(LIST)
+
+	_start_main()
+	assert_true(_files().open_path(project))
+	var message: AcceptDialog = _files().get_message_dialog()
+	assert_true(message.visible)
+	assert_string_contains(message.dialog_text, "Sprite pack folders not found")
+	assert_string_contains(message.dialog_text, "volcano")
+	var map: MapData = _controller().map
+	assert_eq(map.get_cell(map.get_layers()[0].id, Vector2i(2, 2)).terrain_id, &"volcano", "data kept")
+	assert_true(_files().save_to(project))
+	assert_eq(FileAccess.get_file_as_string(project), saved, "saved back unchanged")

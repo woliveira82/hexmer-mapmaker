@@ -7,6 +7,8 @@ extends Node
 ## Emitted when a file was read successfully; the listener replaces the current map with
 ## [code]result.map[/code] and attaches it to [member document].
 signal map_opened(result: MapSerializer.LoadResult, path: String)
+## Emitted when the user picked a sprite pack folder to import.
+signal sprite_pack_folder_selected(path: String)
 
 const FILE_FILTER: String = "*.%s ; Hexmer maps" % MapSerializer.FILE_EXTENSION
 const DIALOG_SIZE: Vector2i = Vector2i(720, 480)
@@ -19,6 +21,7 @@ var editor_state_provider: Callable = func() -> Dictionary: return {}
 
 var _open_dialog: FileDialog
 var _save_dialog: FileDialog
+var _pack_dialog: FileDialog
 var _unsaved_dialog: ConfirmationDialog
 var _message_dialog: AcceptDialog
 ## Action waiting on the unsaved-changes prompt.
@@ -33,6 +36,9 @@ func _ready() -> void:
 	_save_dialog = _make_file_dialog(FileDialog.FILE_MODE_SAVE_FILE, "Save map as")
 	_save_dialog.file_selected.connect(_on_save_path_selected)
 	_save_dialog.canceled.connect(func() -> void: _after_save = Callable())
+	_pack_dialog = _make_file_dialog(FileDialog.FILE_MODE_OPEN_DIR, "Import sprite pack folder")
+	_pack_dialog.filters = PackedStringArray()
+	_pack_dialog.dir_selected.connect(func(path: String) -> void: sprite_pack_folder_selected.emit(path))
 
 	_unsaved_dialog = ConfirmationDialog.new()
 	_unsaved_dialog.title = "Unsaved changes"
@@ -105,6 +111,18 @@ func open_path(path: String) -> bool:
 		return false
 	map_opened.emit(result, path)
 	return true
+
+
+## Shows the folder dialog for importing a sprite pack (emits [signal sprite_pack_folder_selected]).
+func request_import_pack() -> void:
+	if document.has_path() and _pack_dialog.current_dir.is_empty():
+		_pack_dialog.current_dir = document.path.get_base_dir()
+	_pack_dialog.popup_centered(DIALOG_SIZE)
+
+
+## Returns the sprite pack folder dialog.
+func get_pack_dialog() -> FileDialog:
+	return _pack_dialog
 
 
 ## Shows a message box.

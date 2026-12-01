@@ -5,6 +5,8 @@ extends Node2D
 
 const ACTION_UNDO: StringName = &"edit_undo"
 const ACTION_REDO: StringName = &"edit_redo"
+## Most pack warnings listed in a message; the rest are counted.
+const MAX_LISTED_WARNINGS: int = 8
 
 @export_range(1, 1000) var map_width: int = 100
 @export_range(1, 1000) var map_height: int = 100
@@ -12,11 +14,14 @@ const ACTION_REDO: StringName = &"edit_redo"
 @export var hex_size: float = 32.0
 ## Terrain that fills the base layer of new maps; empty leaves new maps blank.
 @export var default_terrain: StringName = &"grassland"
+## App-wide list of imported sprite packs (set before the scene enters the tree, e.g. in tests).
+@export var sprite_pack_list_path: String = SpritePackLibrary.DEFAULT_LIST_PATH
 
 var _registry: TerrainRegistry
 var _biomes: BiomeRegistry
 var _map: MapData
 var _controller: EditorController
+var _packs: SpritePackLibrary
 ## Terrain folders already loaded into [member _registry].
 var _loaded_sources: Array[String] = []
 
@@ -38,6 +43,8 @@ func _ready() -> void:
 	_registry = TerrainRegistry.create_starter()
 	_loaded_sources.append(TerrainRegistry.STARTER_TERRAIN_DIR)
 	_biomes = BiomeRegistry.create_starter()
+	_packs = SpritePackLibrary.new(_registry, sprite_pack_list_path)
+	var startup_report: SpritePackLibrary.LoadReport = _packs.load_remembered()
 	# Closing the window goes through the unsaved-changes prompt (see _notification).
 	get_tree().auto_accept_quit = false
 	_map = _make_map()
@@ -53,6 +60,8 @@ func _ready() -> void:
 	_connect_files()
 	_show_map()
 	_files.document.attach(_map)
+	if startup_report.has_problems():
+		_report_packs.call_deferred("Sprite packs", startup_report)
 
 
 ## Replaces the map with a new grid of the given size, orientation and hex size, then fits the view.
@@ -77,9 +86,12 @@ func new_map() -> void:
 ## Replaces the map with [param map] loaded from [param path], restoring the camera from
 ## [param editor_state] (fits the map if there is none) and loading the map's terrain
 ## folders. Reports terrain IDs and folders that are missing (their hexes keep their data
-## and show a placeholder).
+## and show a placeholder), and loads the map's sprite packs, reporting missing ones.
 func open_map(map: MapData, path: String, editor_state: Dictionary = {}, terrain_ids: Array[String] = []) -> void:
 	var missing_sources: Array[String] = _load_terrain_sources(map.terrain_sources)
+	var pack_report: SpritePackLibrary.LoadReport = _packs.ensure_loaded(map.sprite_packs)
+	if pack_report.changed:
+		_refresh_terrains()
 	_map = map
 	map_width = map.grid.width
 	map_height = map.grid.height
@@ -97,10 +109,40 @@ func open_map(map: MapData, path: String, editor_state: Dictionary = {}, terrain
 	var notes: Array[String] = []
 	if not missing_sources.is_empty():
 		notes.append("Terrain folders not found: %s." % ", ".join(missing_sources))
+	notes.append_array(_pack_report_lines(pack_report))
 	if not unknown.is_empty():
 		notes.append("Unknown terrains (shown as magenta placeholders, data kept): %s." % ", ".join(unknown))
 	if not notes.is_empty():
 		_files.show_message("Map opened with warnings", "\n".join(notes))
+
+
+## Imports the sprite pack in folder [param path]: applies it (new terrains join the
+## palette, existing IDs are re-skinned), remembers it for later sessions and records it in
+## the map. Reports the result or the error in a message box. Returns true on success.
+func import_sprite_pack(path: String) -> bool:
+	var result: SpritePackLibrary.ImportResult = _packs.import_folder(path)
+	if not result.pack.ok():
+		_files.show_message("Could not import sprite pack", result.pack.error)
+		return false
+	if not _map.sprite_packs.has(result.pack.path):
+		_map.sprite_packs.append(result.pack.path)
+		_files.document.mark_dirty()
+	_refresh_terrains()
+	var lines: Array[String] = ["Imported \"%s\": %d new terrains, %d re-skinned." % [
+		result.pack.name, result.changes.added.size(), result.changes.reskinned.size()]]
+	lines.append_array(_limited(result.pack.warnings))
+	_files.show_message("Import sprite pack", "\n".join(lines))
+	return true
+
+
+## Returns the session's sprite pack library.
+func get_sprite_packs() -> SpritePackLibrary:
+	return _packs
+
+
+## Returns the terrain registry (starter terrains plus loaded packs).
+func get_registry() -> TerrainRegistry:
+	return _registry
 
 
 ## Returns the editor state saved with the map: the camera position and zoom.
@@ -115,6 +157,7 @@ func _make_map() -> MapData:
 	var layout := HexLayout.new(orientation, Vector2(hex_size, hex_size))
 	var map := MapData.create_default(HexGrid.new(map_width, map_height), layout)
 	map.terrain_sources = [TerrainRegistry.STARTER_TERRAIN_DIR]
+	map.sprite_packs = _packs.loaded()
 	if not default_terrain.is_empty():
 		map.fill_layer(map.get_layers()[0].id, MapCell.new(default_terrain))
 	return map
@@ -168,6 +211,8 @@ func _connect_files() -> void:
 	_top_bar.save_as_requested.connect(func() -> void: _files.save_as())
 	_top_bar.quit_requested.connect(_request_quit)
 	_top_bar.export_png_requested.connect(show_export_dialog)
+	_top_bar.import_sprite_pack_requested.connect(_files.request_import_pack)
+	_files.sprite_pack_folder_selected.connect(import_sprite_pack)
 	_export_dialog.export_finished.connect(_on_export_finished)
 	_top_bar.generate_requested.connect(show_generate_dialog)
 	_generate_dialog.apply_requested.connect(_on_generation_apply)
@@ -288,8 +333,40 @@ func _load_terrain_sources(sources: Array[String]) -> Array[String]:
 		_loaded_sources.append(source)
 		added += _registry.load_directory(source)
 	if added > 0:
-		_palette.set_terrains(_registry)
+		_refresh_terrains()
 	return missing
+
+
+## Shows the terrain library's current state: palette entries and the map's sprites.
+func _refresh_terrains() -> void:
+	_palette.set_terrains(_registry)
+	_palette.set_terrain(_controller.active_terrain)
+	_terrain_renderer.redraw_all()
+
+
+## Returns message lines for missing / failed packs and (a few of) their warnings.
+func _pack_report_lines(report: SpritePackLibrary.LoadReport) -> Array[String]:
+	var lines: Array[String] = []
+	if not report.missing.is_empty():
+		lines.append("Sprite pack folders not found (their terrains keep their data and show placeholders): %s." \
+			% ", ".join(report.missing))
+	for failure: String in report.failed:
+		lines.append("Sprite pack not loaded: %s" % failure)
+	lines.append_array(_limited(report.warnings))
+	return lines
+
+
+func _report_packs(title: String, report: SpritePackLibrary.LoadReport) -> void:
+	_files.show_message(title, "\n".join(_pack_report_lines(report)))
+
+
+## Returns at most [constant MAX_LISTED_WARNINGS] of [param warnings], plus a count of the rest.
+func _limited(warnings: Array[String]) -> Array[String]:
+	var lines: Array[String] = []
+	lines.assign(warnings.slice(0, MAX_LISTED_WARNINGS))
+	if warnings.size() > MAX_LISTED_WARNINGS:
+		lines.append("…and %d more warnings." % (warnings.size() - MAX_LISTED_WARNINGS))
+	return lines
 
 
 ## Moves the camera to a saved {"position": [x, y], "zoom": z}; fits the map if the value

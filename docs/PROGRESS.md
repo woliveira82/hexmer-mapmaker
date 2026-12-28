@@ -341,7 +341,36 @@
   - Removing a pack also removes it from the map (unsaved change); hexes keep their terrain IDs
     and show placeholders. If the active terrain disappears, the first terrain becomes active.
 
+- [x] Step 2a: objects and sprite placement, 323 tests green
+  - Design (defaults, not discussed): objects are cells on any layer (one per hex per layer), so
+    paint / fill / erase / undo / save work unchanged; annotations (labels, markers) come next.
+  - `TerrainDefinition`: `kind` TERRAIN / OBJECT, `sprite_scale` (0.1–2), `sprite_offset` (hex
+    sizes), `random_flip`, `random_rotation` (60° steps). `placement_index(hex)` comes from a
+    fixed integer hash of the coordinates, so placement is identical on screen, in exports and
+    after reopening, with no file format change.
+  - On screen: `TerrainRenderer` keeps a second set of chunks (`TerrainChunk.object_pass`) added
+    after all ground chunks, so objects that reach past their hex or chunk are never covered by
+    terrain; objects always draw above terrain hexes on any layer. Object chunks stay visible a
+    little beyond the view. Ground hexes rotate/mirror through their UVs. Objects without a sprite
+    draw a half-size hexagon in their colour; low detail ignores objects.
+  - PNG export: terrain pass then object pass; each (cell, placement) stamp is built once
+    (bilinear resampling for rotated/mirrored sprites).
+  - Starter objects (`resources/terrain/13–18`): House, Town, Castle, Ruins (Settlements), Rocks,
+    Pine Trees (Natural objects); transparent 64 × 64 placeholders from
+    `tools/generate_placeholder_sprites.gd` (terrain sprites unchanged byte-for-byte).
+  - Pack manifests: `kind`, `scale`, `offset`, `random_flip`, `random_rotation` (documented in
+    `docs/FILE_FORMAT.md`); a re-skin changes only the fields it names.
+  - Fix: the terrain palette now ends above the status bar and its list scrolls (it ran off the
+    bottom of the window with 18 terrains); selecting a terrain scrolls it into view.
+  - Fix: `ExportDialog` freed its sibling dialogs while the scene was being torn down (crash
+    when freeing the main scene after awaiting frames).
+- [x] Step 2a manual check: paint objects on Settlements / Natural objects, export PNG.
+- [ ] Step 2b: labels and markers (annotations anchored to hexes).
+
 ## Known issues
+- Objects always draw above every terrain hex, whatever their layer order. Forests from the
+  generator are still hex-filling terrain (not trees as objects).
+- The palette is a flat list in registry order; categories show only in tooltips.
 - Sprite packs: remembered (library) packs apply to every map, so their re-skins also show on
   maps that don't list them; a pack loaded only by an opened map stays loaded for the session
   (remove it in Sprite Packs… to unload it). Pack subfolders are not read. The palette is a flat
@@ -354,8 +383,6 @@
   later app version, or with a different terrain/biome library, every changed hex counts as
   a manual edit and is kept (nothing is lost, but less gets regenerated). Generating only
   inside a selection is not supported yet.
-- The terrain palette now lists 12 terrains; on short windows it may run past the bottom
-  (no scrolling yet).
 - PNG export runs on the main thread: the window freezes (with an "Exporting…" notice) for
   big images, up to ~10 s at the size limit. Could move to a thread (stamps on the main thread,
   blending off it). Images above 16384 px per side need tiled PNG writing (Milestone 5).

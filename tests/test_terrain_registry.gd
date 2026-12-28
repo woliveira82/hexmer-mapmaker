@@ -39,6 +39,7 @@ func test_starter_terrains_load() -> void:
 	assert_eq(registry.ids(), [
 		&"grassland", &"forest", &"mountains", &"water", &"desert", &"snow",
 		&"ocean", &"hills", &"river", &"tundra", &"swamp", &"jungle",
+		&"house", &"town", &"castle", &"ruins", &"rocks", &"pine_trees",
 	] as Array[StringName])
 	for id: StringName in registry.ids():
 		var definition: TerrainDefinition = registry.get_definition(id)

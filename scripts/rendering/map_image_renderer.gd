@@ -5,8 +5,10 @@ extends RefCounted
 ## and settings. Each sprite variant / placeholder colour is scaled and clipped to the hex
 ## shape once; every hex is then one native [method Image.blend_rect] call.
 ##
-## Sprites are mapped like the on-screen renderer: the square texture spans the hex's
-## 2·size bounding square and is clipped to the hexagon.
+## Sprites are mapped like the on-screen renderer: a TERRAIN texture spans the hex's
+## 2·size bounding square and is clipped to the hexagon; OBJECT sprites are drawn whole
+## (scaled and offset) after all terrain. Per-hex rotation / mirroring follows
+## [method TerrainDefinition.placement_index]; each (cell, placement) stamp is built once.
 
 
 ## Export options.
@@ -40,6 +42,16 @@ var _box_size: Vector2i
 var _box_center: Vector2
 var _fill_mask: PackedByteArray
 var _grid_mask: PackedByteArray
+var _scale: float = 1.0
+var _hex_size: Vector2
+var _corner_offsets: PackedVector2Array
+
+
+## A prepared image and where its top-left goes relative to the hex box's top-left.
+class Stamp:
+	extends RefCounted
+	var image: Image
+	var offset: Vector2i = Vector2i.ZERO
 
 
 ## Returns the map-space rectangle covered by the map's hexes.
@@ -82,23 +94,35 @@ func render(map: MapData, registry: TerrainRegistry, settings: Settings) -> Imag
 	_build_masks(map.layout, settings.scale)
 
 	var origin: Vector2 = Vector2.ONE * settings.margin - map_bounds(map).position * settings.scale
-	var stamps: Dictionary[int, Image] = {}  # cell code -> clipped hex image
-	for layer: MapLayer in map.get_layers():
-		if not layer.visible or layer.cell_count() == 0:
-			continue
-		var codes: PackedInt32Array = layer.get_codes()
-		_each_hex(map, settings.scale, origin, func(index: int, dst: Vector2i) -> void:
-			var code: int = codes[index]
-			if code == MapCell.EMPTY:
-				return
-			var stamp: Image = stamps.get(code)
-			if stamp == null:
-				stamp = _make_stamp(MapCell.decode(code), registry)
-				stamps[code] = stamp
-			image.blend_rect(stamp, Rect2i(Vector2i.ZERO, _box_size), dst))
+	# Cell code -> definition (null if unknown); (code, placement) key -> stamp.
+	var definitions: Dictionary[int, TerrainDefinition] = {}
+	var stamps: Dictionary[int, Stamp] = {}
+	for object_pass: bool in [false, true]:
+		for layer: MapLayer in map.get_layers():
+			if not layer.visible or layer.cell_count() == 0:
+				continue
+			var codes: PackedInt32Array = layer.get_codes()
+			_each_hex(map, settings.scale, origin, func(index: int, dst: Vector2i, offset_hex: Vector2i) -> void:
+				var code: int = codes[index]
+				if code == MapCell.EMPTY:
+					return
+				if not definitions.has(code):
+					definitions[code] = registry.get_definition(MapCell.decode(code).terrain_id)
+				var definition: TerrainDefinition = definitions[code]
+				if (definition != null and definition.is_object()) != object_pass:
+					return
+				var placement: int = 0
+				if definition != null and (definition.random_flip or definition.random_rotation):
+					placement = definition.placement_index(HexCoordinates.even_r_to_axial(offset_hex))
+				var key: int = code * 16 + placement
+				var stamp: Stamp = stamps.get(key)
+				if stamp == null:
+					stamp = _make_stamp(MapCell.decode(code), definition, placement)
+					stamps[key] = stamp
+				image.blend_rect(stamp.image, Rect2i(Vector2i.ZERO, stamp.image.get_size()), dst + stamp.offset))
 	if settings.show_grid:
 		var grid_stamp: Image = _solid_stamp(settings.grid_color, _grid_mask)
-		_each_hex(map, settings.scale, origin, func(_index: int, dst: Vector2i) -> void:
+		_each_hex(map, settings.scale, origin, func(_index: int, dst: Vector2i, _hex: Vector2i) -> void:
 			image.blend_rect(grid_stamp, Rect2i(Vector2i.ZERO, _box_size), dst))
 	return image
 
@@ -116,7 +140,8 @@ func export_png(map: MapData, registry: TerrainRegistry, settings: Settings, pat
 	return ""
 
 
-## Calls [param visit] with (grid index, top-left output pixel of the hex box) for every hex.
+## Calls [param visit] with (grid index, top-left output pixel of the hex box, even-r offset
+## coordinates) for every hex.
 ## Even-r centres are linear along a row, so each row needs one conversion.
 func _each_hex(map: MapData, scale: float, origin: Vector2, visit: Callable) -> void:
 	var layout: HexLayout = map.layout
@@ -127,7 +152,7 @@ func _each_hex(map: MapData, scale: float, origin: Vector2, visit: Callable) -> 
 		var center: Vector2 = origin + layout.hex_to_pixel(HexCoordinates.even_r_to_axial(Vector2i(0, row))) * scale
 		var corner: Vector2 = center - _box_center
 		for col: int in width:
-			visit.call(index, Vector2i(roundi(corner.x), roundi(corner.y)))
+			visit.call(index, Vector2i(roundi(corner.x), roundi(corner.y)), Vector2i(col, row))
 			corner += step
 			index += 1
 
@@ -135,10 +160,14 @@ func _each_hex(map: MapData, scale: float, origin: Vector2, visit: Callable) -> 
 ## Builds the hex fill mask and the grid line mask (one byte per pixel of the hex box).
 func _build_masks(layout: HexLayout, scale: float) -> void:
 	var half: Vector2 = layout.hex_size * scale
+	_scale = scale
+	_hex_size = layout.hex_size
 	_box_size = Vector2i(ceili(half.x * 2.0 + SEAM_OVERLAP * 2.0) + 1, ceili(half.y * 2.0 + SEAM_OVERLAP * 2.0) + 1)
 	_box_center = Vector2(_box_size) / 2.0
 	var hexagon := PackedVector2Array()
+	_corner_offsets = PackedVector2Array()
 	for i: int in 6:
+		_corner_offsets.append(layout.corner_offset(i))
 		hexagon.append(_box_center + layout.corner_offset(i) * scale)
 	var grown: PackedVector2Array = _offset(hexagon, SEAM_OVERLAP)
 	var shrunk: PackedVector2Array = _offset(hexagon, -SEAM_OVERLAP)
@@ -163,23 +192,97 @@ static func _offset(polygon: PackedVector2Array, delta: float) -> PackedVector2A
 	return result[0] if not result.is_empty() else PackedVector2Array()
 
 
-## Returns the hex-clipped image for [param cell]: its sprite variant, else the terrain's
-## placeholder colour, else [member missing_color].
-func _make_stamp(cell: MapCell, registry: TerrainRegistry) -> Image:
-	var definition: TerrainDefinition = registry.get_definition(cell.terrain_id)
+## Returns the stamp for [param cell] with placement [param placement]: TERRAIN cells give
+## the hex-clipped sprite variant (else the placeholder colour, else [member missing_color]);
+## OBJECT cells give the whole sprite, scaled, offset and transformed (else a small hexagon
+## in the placeholder colour).
+func _make_stamp(cell: MapCell, definition: TerrainDefinition, placement: int) -> Stamp:
+	var stamp := Stamp.new()
 	if definition == null:
-		return _solid_stamp(missing_color, _fill_mask)
-	var texture: Texture2D = definition.get_variant_texture(cell.variant)
+		stamp.image = _solid_stamp(missing_color, _fill_mask)
+		return stamp
+	var sprite: Image = _sprite_image(definition, cell.variant)
+	if definition.is_object():
+		return _make_object_stamp(definition, sprite, placement)
+	if sprite == null:
+		stamp.image = _solid_stamp(definition.color, _fill_mask)
+		return stamp
+	if placement == 0:
+		sprite.resize(_box_size.x, _box_size.y, Image.INTERPOLATE_LANCZOS)
+	else:
+		# The texture spans the 2·size square around the hex centre, in output pixels.
+		var span: Vector2 = _hex_size * 2.0 * _scale
+		sprite.resize(maxi(roundi(span.x), 1), maxi(roundi(span.y), 1), Image.INTERPOLATE_LANCZOS)
+		sprite = _transformed(sprite, _box_size, _box_center, placement)
+	_apply_mask(sprite, _fill_mask)
+	stamp.image = sprite
+	return stamp
+
+
+func _make_object_stamp(definition: TerrainDefinition, sprite: Image, placement: int) -> Stamp:
+	var stamp := Stamp.new()
+	var anchor: Vector2 = _box_center + definition.sprite_offset * _hex_size * _scale
+	if sprite == null:
+		var size: Vector2i = _box_size
+		var hexagon := PackedVector2Array()
+		var center: Vector2 = Vector2(size) / 2.0
+		for offset: Vector2 in _corner_offsets:
+			hexagon.append(center + offset * _scale * TerrainDefinition.OBJECT_PLACEHOLDER_SCALE)
+		stamp.image = Image.create_empty(size.x, size.y, false, Image.FORMAT_RGBA8)
+		for y: int in size.y:
+			for x: int in size.x:
+				if Geometry2D.is_point_in_polygon(Vector2(x + 0.5, y + 0.5), hexagon):
+					stamp.image.set_pixel(x, y, definition.color)
+		stamp.offset = Vector2i((anchor - center).round())
+		return stamp
+	var span: Vector2 = _hex_size * 2.0 * _scale * definition.sprite_scale
+	sprite.resize(maxi(roundi(span.x), 1), maxi(roundi(span.y), 1), Image.INTERPOLATE_LANCZOS)
+	if placement != 0:
+		var to_map: Transform2D = TerrainDefinition.placement_transform(placement)
+		var bounds := Rect2(to_map * (-span / 2.0), Vector2.ZERO)
+		for corner: Vector2 in [Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			bounds = bounds.expand(to_map * (corner * span / 2.0))
+		var size := Vector2i(ceili(bounds.size.x) + 1, ceili(bounds.size.y) + 1)
+		sprite = _transformed(sprite, size, Vector2(size) / 2.0, placement)
+	stamp.image = sprite
+	stamp.offset = Vector2i((anchor - Vector2(sprite.get_size()) / 2.0).round())
+	return stamp
+
+
+## Returns an RGBA8 copy of the definition's sprite for [param variant], or null.
+func _sprite_image(definition: TerrainDefinition, variant: int) -> Image:
+	var texture: Texture2D = definition.get_variant_texture(variant)
 	var sprite: Image = texture.get_image() if texture != null else null
 	if sprite == null or sprite.is_empty():
-		return _solid_stamp(definition.color, _fill_mask)
+		return null
 	sprite = sprite.duplicate()
 	if sprite.is_compressed():
 		sprite.decompress()
 	sprite.convert(Image.FORMAT_RGBA8)
-	sprite.resize(_box_size.x, _box_size.y, Image.INTERPOLATE_LANCZOS)
-	_apply_mask(sprite, _fill_mask)
 	return sprite
+
+
+## Returns an image of [param size] whose pixels show [param source] centred at
+## [param center], rotated/mirrored by [param placement] (bilinear sampling; transparent
+## outside the source).
+func _transformed(source: Image, size: Vector2i, center: Vector2, placement: int) -> Image:
+	var to_source: Transform2D = TerrainDefinition.placement_transform(placement).affine_inverse()
+	var source_center: Vector2 = Vector2(source.get_size()) / 2.0
+	var result := Image.create_empty(size.x, size.y, false, Image.FORMAT_RGBA8)
+	var last := Vector2(source.get_width() - 1, source.get_height() - 1)
+	for y: int in size.y:
+		for x: int in size.x:
+			var p: Vector2 = to_source * (Vector2(x + 0.5, y + 0.5) - center) + source_center - Vector2(0.5, 0.5)
+			if p.x < -0.5 or p.y < -0.5 or p.x > last.x + 0.5 or p.y > last.y + 0.5:
+				continue
+			p = p.clamp(Vector2.ZERO, last)
+			var p0 := Vector2i(floori(p.x), floori(p.y))
+			var p1 := Vector2i(mini(p0.x + 1, int(last.x)), mini(p0.y + 1, int(last.y)))
+			var f: Vector2 = p - Vector2(p0)
+			var top: Color = source.get_pixel(p0.x, p0.y).lerp(source.get_pixel(p1.x, p0.y), f.x)
+			var bottom: Color = source.get_pixel(p0.x, p1.y).lerp(source.get_pixel(p1.x, p1.y), f.x)
+			result.set_pixel(x, y, top.lerp(bottom, f.y))
+	return result
 
 
 func _solid_stamp(color: Color, mask: PackedByteArray) -> Image:

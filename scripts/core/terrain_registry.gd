@@ -68,6 +68,8 @@ func apply_pack(pack: SpritePack) -> PackChanges:
 			definition.color = entry.color
 		if not entry.variants.is_empty():
 			definition.variants = entry.variants.duplicate()
+		for property: String in entry.placement:
+			definition.set(property, entry.placement[property])
 		replace(definition)
 		if existing != null:
 			changes.reskinned.append(entry.id)

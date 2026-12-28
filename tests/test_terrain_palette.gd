@@ -68,3 +68,29 @@ func test_undo_state() -> void:
 	assert_eq(palette.get_undo_buttons_enabled(), [true, false] as Array[bool])
 	var undo: Button = palette.get_node("%UndoButton")
 	assert_eq(undo.tooltip_text, "Undo Paint 3 hexes (Ctrl+Z)")
+
+
+func test_long_terrain_list_scrolls_inside_the_window() -> void:
+	var main: Node2D = load("res://scenes/main/main.tscn").instantiate()
+	main.set("map_width", 8)
+	main.set("map_height", 6)
+	main.set("sprite_pack_list_path", "user://test_terrain_palette_packs.json")
+	add_child_autofree(main)
+	var palette: TerrainPalette = main.get_node("UI/TerrainPalette")
+	var registry := TerrainRegistry.new()
+	for i: int in 60:
+		var definition := TerrainDefinition.new()
+		definition.id = StringName("terrain_%d" % i)
+		definition.display_name = "Terrain %d" % i
+		registry.register(definition)
+	palette.set_terrains(registry)
+	await wait_process_frames(2)
+	var status_bar: Control = main.get_node("UI/StatusBar")
+	var list: ItemList = palette.get_node("%TerrainList")
+	assert_lte(palette.get_global_rect().end.y, status_bar.get_global_rect().position.y,
+		"the palette ends above the status bar")
+	assert_lte(palette.get_global_rect().end.y, float(main.get_viewport().get_visible_rect().size.y))
+	assert_true(list.get_v_scroll_bar().visible, "the terrain list scrolls")
+	palette.set_terrain(&"terrain_59")
+	await wait_process_frames(1)
+	assert_gt(list.get_v_scroll_bar().value, 0.0, "selecting the last terrain scrolls it into view")

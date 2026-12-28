@@ -1,14 +1,19 @@
 class_name TerrainChunk
 extends Node2D
-## Draws the terrain of one block of hexes across all visible layers.
-## Layers are drawn bottom first; within a layer, hexes sharing a texture are sent as one
-## triangle array, and textureless hexes as one coloured array.
-## In [member low_detail] mode (zoomed far out) it instead draws one pixel per hex in the
-## terrain's colour, which is far cheaper to build.
+## Draws one block of hexes across all visible layers, in one of two passes: the ground pass
+## draws TERRAIN cells clipped to their hexagons; the [member object_pass] draws OBJECT cells
+## as whole sprites (scaled, offset, rotated/mirrored per hex), and its chunks sit above all
+## ground chunks so objects that reach into a neighbouring chunk aren't covered by its terrain.
+## Layers are drawn bottom first; within a layer, cells sharing a texture are sent as one
+## triangle array, and textureless cells as one coloured array.
+## In [member low_detail] mode (zoomed far out) the ground pass instead draws one pixel per hex
+## in the terrain's colour, which is far cheaper to build; the object pass draws nothing.
 
 
 ## Triangles for one texture (or none) on one layer.
 class Batch:
+	## Hexes (ground pass) or objects (object pass) in the batch.
+	var item_count: int = 0
 	var layer_id: int
 	## Null for flat placeholder colours.
 	var texture: Texture2D
@@ -17,16 +22,20 @@ class Batch:
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
 
-	## Number of hexes in the batch.
-	@warning_ignore("integer_division")
+	## Number of hexes (or objects) in the batch.
 	func hex_count() -> int:
-		return points.size() / HEX_CORNERS
+		return item_count
 
 
 const HEX_CORNERS: int = 6
+## Texture corners of an object quad, in the order of its points.
+const OBJECT_UVS: Array[Vector2] = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
 
 ## Map-space bounding box of the hexes this chunk covers.
 var bounds: Rect2
+
+## True for the object pass (OBJECT cells only), false for the ground pass (everything else).
+var object_pass: bool = false
 
 ## When true, draws one flat-coloured pixel per hex instead of sprites.
 var low_detail: bool = false:
@@ -70,12 +79,11 @@ func build_batches() -> Array[Batch]:
 		return result
 	var layout: HexLayout = _map.layout
 	var corner_offsets: PackedVector2Array = []
-	var corner_uvs: PackedVector2Array = []
 	for i: int in HEX_CORNERS:
-		var offset: Vector2 = layout.corner_offset(i)
-		corner_offsets.append(offset)
-		# The square texture spans the hex's 2·size bounding square, whatever the orientation.
-		corner_uvs.append(offset / (layout.hex_size * 2.0) + Vector2(0.5, 0.5))
+		corner_offsets.append(layout.corner_offset(i))
+	# Per placement index: hex-corner UVs (ground) — the square texture spans the hex's
+	# 2·size bounding square, rotated/mirrored as the placement says.
+	var placement_uvs: Dictionary[int, PackedVector2Array] = {}
 	for layer: MapLayer in _map.get_layers():
 		if not layer.visible or layer.cell_count() == 0:
 			continue
@@ -86,9 +94,11 @@ func build_batches() -> Array[Batch]:
 			if cell == null:
 				continue
 			var definition: TerrainDefinition = _registry.get_definition(cell.terrain_id)
+			var is_object: bool = definition != null and definition.is_object()
+			if is_object != object_pass:
+				continue
 			var texture: Texture2D = definition.get_variant_texture(cell.variant) if definition != null else null
 			var batch: Batch
-			var color: Color = Color.WHITE
 			if texture != null:
 				batch = by_texture.get(texture)
 				if batch == null:
@@ -100,8 +110,17 @@ func build_batches() -> Array[Batch]:
 					flat = _new_batch(layer.id, null)
 					result.append(flat)
 				batch = flat
-				color = definition.color if definition != null else missing_color
-			_append_hex(batch, layout.hex_to_pixel(hex), corner_offsets, corner_uvs, color)
+			var center: Vector2 = layout.hex_to_pixel(hex)
+			var placement: int = definition.placement_index(hex) if definition != null else 0
+			if is_object:
+				_append_object(batch, center, layout.hex_size, definition, placement, texture != null, corner_offsets)
+			elif texture != null:
+				if not placement_uvs.has(placement):
+					placement_uvs[placement] = _corner_uvs(corner_offsets, layout.hex_size, placement)
+				_append_polygon(batch, center, corner_offsets, placement_uvs[placement], Color.WHITE)
+			else:
+				var color: Color = definition.color if definition != null else missing_color
+				_append_polygon(batch, center, corner_offsets, PackedVector2Array(), color)
 	return result
 
 
@@ -119,7 +138,7 @@ func build_low_detail_image() -> Image:
 		var pixel := Vector2i.ZERO
 		for hex: Vector2i in get_hexes():
 			var cell: MapCell = layer.get_cell(hex)
-			if cell != null:
+			if cell != null and not _is_object(cell):
 				if not colors.has(cell):
 					colors[cell] = _cell_color(cell)
 				image.set_pixelv(pixel, colors[cell])
@@ -145,7 +164,8 @@ func get_low_detail_transform() -> Transform2D:
 
 func _draw() -> void:
 	if low_detail:
-		_draw_low_detail()
+		if not object_pass:
+			_draw_low_detail()
 	else:
 		_draw_batches()
 
@@ -156,6 +176,11 @@ func _draw_low_detail() -> void:
 	draw_set_transform_matrix(get_low_detail_transform())
 	draw_texture(ImageTexture.create_from_image(build_low_detail_image()), Vector2.ZERO)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+func _is_object(cell: MapCell) -> bool:
+	var definition: TerrainDefinition = _registry.get_definition(cell.terrain_id)
+	return definition != null and definition.is_object()
 
 
 func _cell_color(cell: MapCell) -> Color:
@@ -179,17 +204,50 @@ func _new_batch(layer_id: int, texture: Texture2D) -> Batch:
 	return batch
 
 
-func _append_hex(
-	batch: Batch, center: Vector2, corner_offsets: PackedVector2Array,
-	corner_uvs: PackedVector2Array, color: Color
+## Returns the UVs of the hex corners for placement [param placement]: the sprite-local
+## position of each corner, mapped into the texture square that spans 2·[param hex_size].
+static func _corner_uvs(corner_offsets: PackedVector2Array, hex_size: Vector2, placement: int) -> PackedVector2Array:
+	var to_sprite: Transform2D = TerrainDefinition.placement_transform(placement).affine_inverse()
+	var uvs := PackedVector2Array()
+	for offset: Vector2 in corner_offsets:
+		uvs.append((to_sprite * offset) / (hex_size * 2.0) + Vector2(0.5, 0.5))
+	return uvs
+
+
+## Appends a polygon around [param center] as a triangle fan from its first point. Without
+## [param uvs], every point gets UV (0, 0) (flat colour batches).
+func _append_polygon(
+	batch: Batch, center: Vector2, offsets: PackedVector2Array, uvs: PackedVector2Array, color: Color
 ) -> void:
 	var first: int = batch.points.size()
-	for i: int in HEX_CORNERS:
-		batch.points.append(center + corner_offsets[i])
-		batch.uvs.append(corner_uvs[i])
+	for i: int in offsets.size():
+		batch.points.append(center + offsets[i])
+		batch.uvs.append(uvs[i] if not uvs.is_empty() else Vector2.ZERO)
 		batch.colors.append(color)
-	# Triangle fan from corner 0: (0,1,2) (0,2,3) (0,3,4) (0,4,5).
-	for i: int in range(1, HEX_CORNERS - 1):
+	for i: int in range(1, offsets.size() - 1):
 		batch.indices.append(first)
 		batch.indices.append(first + i)
 		batch.indices.append(first + i + 1)
+	batch.item_count += 1
+
+
+## Appends an OBJECT: its sprite as a quad spanning sprite_scale × the hex's 2·size square,
+## centred at the hex centre + sprite_offset × size, rotated/mirrored by [param placement];
+## without a sprite, a small hexagon in the definition's colour.
+func _append_object(
+	batch: Batch, center: Vector2, hex_size: Vector2, definition: TerrainDefinition,
+	placement: int, has_texture: bool, corner_offsets: PackedVector2Array
+) -> void:
+	var anchor: Vector2 = center + definition.sprite_offset * hex_size
+	if not has_texture:
+		var small := PackedVector2Array()
+		for offset: Vector2 in corner_offsets:
+			small.append(offset * TerrainDefinition.OBJECT_PLACEHOLDER_SCALE)
+		_append_polygon(batch, anchor, small, PackedVector2Array(), definition.color)
+		return
+	var to_map: Transform2D = TerrainDefinition.placement_transform(placement)
+	var half: Vector2 = hex_size * definition.sprite_scale
+	var quad := PackedVector2Array()
+	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		quad.append(to_map * (corner * half))
+	_append_polygon(batch, anchor, quad, PackedVector2Array(OBJECT_UVS), Color.WHITE)

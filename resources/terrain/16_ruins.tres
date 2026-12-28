@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="TerrainDefinition" format=3]
+
+[ext_resource type="Script" path="res://scripts/core/terrain_definition.gd" id="1_terrain"]
+[ext_resource type="Texture2D" path="res://resources/sprite_packs/placeholder/ruins_0.png" id="2_ruins0"]
+[ext_resource type="Texture2D" path="res://resources/sprite_packs/placeholder/ruins_1.png" id="3_ruins1"]
+
+[resource]
+script = ExtResource("1_terrain")
+id = &"ruins"
+display_name = "Ruins"
+category = "Settlements"
+color = Color(0.52, 0.52, 0.55, 1)
+variants = Array[Texture2D]([ExtResource("2_ruins0"), ExtResource("3_ruins1")])
+kind = 1
+sprite_scale = 0.9
+random_flip = true

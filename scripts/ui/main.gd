@@ -5,6 +5,8 @@ extends Node2D
 
 const ACTION_UNDO: StringName = &"edit_undo"
 const ACTION_REDO: StringName = &"edit_redo"
+## Gap between the terrain palette and the status bar below it, in pixels.
+const PANEL_GAP: float = 8.0
 ## Most pack warnings listed in a message; the rest are counted.
 const MAX_LISTED_WARNINGS: int = 8
 
@@ -58,6 +60,8 @@ func _ready() -> void:
 	_settings_panel.settings_applied.connect(_on_settings_applied)
 	_settings_panel.set_settings(map_width, map_height, orientation, hex_size)
 	_connect_palette()
+	_status_bar.resized.connect(_fit_palette)
+	_fit_palette()
 	_connect_layer_panel()
 	_connect_files()
 	_show_map()
@@ -208,6 +212,12 @@ func _show_map() -> void:
 	_camera.fit_to_map()
 	_map.layers_changed.connect(_refresh_layers)
 	_refresh_layers()
+
+
+## Ends the terrain palette just above the status bar, so its list scrolls instead of running
+## off the bottom of the window.
+func _fit_palette() -> void:
+	_palette.offset_bottom = -(_status_bar.size.y + PANEL_GAP)
 
 
 func _connect_palette() -> void:

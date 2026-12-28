@@ -31,6 +31,9 @@ class Entry:
 	var variants: Array[Texture2D] = []
 	## Source file of each variant, relative to the pack folder.
 	var files: Array[String] = []
+	## Placement properties the manifest sets, by [TerrainDefinition] property name
+	## ("kind", "sprite_scale", "sprite_offset", "random_flip", "random_rotation").
+	var placement: Dictionary[String, Variant] = {}
 
 
 ## Absolute folder path the pack was loaded from.
@@ -173,6 +176,7 @@ func _add_manifest_entry(raw: Variant, files: PackedStringArray, claimed: Dictio
 			entry.has_color = true
 		else:
 			warnings.append("%s: terrain \"%s\" has an invalid \"color\" (use \"#rrggbb\")." % [MANIFEST_FILE, id])
+	_read_placement(entry, data)
 	var variant_files: Array[String] = []
 	if data.has("variants"):
 		if data["variants"] is Array:
@@ -252,6 +256,41 @@ func _load_variant(entry: Entry, file: String) -> void:
 		entry.color = average_color(image)
 	entry.variants.append(ImageTexture.create_from_image(image))
 	entry.files.append(file)
+
+
+## Reads the optional placement fields of a manifest terrain into [code]entry.placement[/code].
+func _read_placement(entry: Entry, data: Dictionary) -> void:
+	var id: StringName = entry.id
+	if data.has("kind"):
+		match data["kind"]:
+			"terrain":
+				entry.placement["kind"] = TerrainDefinition.Kind.TERRAIN
+			"object":
+				entry.placement["kind"] = TerrainDefinition.Kind.OBJECT
+			_:
+				warnings.append("%s: terrain \"%s\": \"kind\" must be \"terrain\" or \"object\"." % [MANIFEST_FILE, id])
+	if data.has("scale"):
+		var value: Variant = data["scale"]
+		if (value is float or value is int) and value >= TerrainDefinition.MIN_SPRITE_SCALE \
+				and value <= TerrainDefinition.MAX_SPRITE_SCALE:
+			entry.placement["sprite_scale"] = float(value)
+		else:
+			warnings.append("%s: terrain \"%s\": \"scale\" must be a number from %s to %s." % [
+				MANIFEST_FILE, id, TerrainDefinition.MIN_SPRITE_SCALE, TerrainDefinition.MAX_SPRITE_SCALE])
+	if data.has("offset"):
+		var value: Variant = data["offset"]
+		if value is Array and value.size() == 2 and (value[0] is float or value[0] is int) \
+				and (value[1] is float or value[1] is int) and absf(value[0]) <= 1.0 and absf(value[1]) <= 1.0:
+			entry.placement["sprite_offset"] = Vector2(value[0], value[1])
+		else:
+			warnings.append("%s: terrain \"%s\": \"offset\" must be [x, y] in hex sizes, each from -1 to 1." % [
+				MANIFEST_FILE, id])
+	for key: String in ["random_flip", "random_rotation"]:
+		if data.has(key):
+			if data[key] is bool:
+				entry.placement[key] = data[key]
+			else:
+				warnings.append("%s: terrain \"%s\": \"%s\" must be true or false." % [MANIFEST_FILE, id, key])
 
 
 func _optional_string(data: Dictionary, key: String, id: StringName) -> String:

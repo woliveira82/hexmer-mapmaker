@@ -114,7 +114,8 @@ image names are skipped with a warning; non-image files are ignored. Sprites ove
 	"name": "Fantasy pack",
 	"terrains": [
 		{"id": "volcano", "name": "Volcano", "category": "Mountains", "color": "#a03020"},
-		{"id": "lava", "variants": ["lava_dark.png", "lava_bright.png"]},
+		{"id": "lava", "variants": ["lava_dark.png", "lava_bright.png"], "random_rotation": true},
+		{"id": "windmill", "kind": "object", "scale": 0.8, "offset": [0, -0.2], "random_flip": true},
 		{"id": "water", "name": "Sea"}
 	]
 }
@@ -126,6 +127,10 @@ image names are skipped with a warning; non-image files are ignored. Sprites ove
 | `terrains[].name` / `category` | Palette name and category. |
 | `terrains[].color` | Placeholder colour `#rrggbb` (used when a sprite is missing, and in low-detail views and the generation preview). |
 | `terrains[].variants` | Explicit sprite files, in variant order. Without it, the naming convention is used for that ID. |
+| `terrains[].kind` | `"terrain"` (default: fills the hexagon, sprite clipped to it) or `"object"` (whole sprite with transparency, drawn above all terrain: houses, trees, rocks). |
+| `terrains[].scale` | Objects: sprite size as a fraction of the hex's 2·size square, 0.1–2 (default 1). |
+| `terrains[].offset` | Objects: `[x, y]` shift of the sprite centre in hex sizes, each −1 to 1 (e.g. `[0, -0.25]` lifts it). |
+| `terrains[].random_flip` / `random_rotation` | `true` mirrors the sprite on about half the hexes / turns it by a multiple of 60°. Picked from the hex coordinates, so a hex always looks the same; nothing is stored in the project file. |
 
 A broken `pack.json` (invalid JSON, `terrains` not a list) fails the whole pack; bad
 entries, missing files and unreadable images are skipped with a warning.

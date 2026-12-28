@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="TerrainDefinition" format=3]
+
+[ext_resource type="Script" path="res://scripts/core/terrain_definition.gd" id="1_terrain"]
+[ext_resource type="Texture2D" path="res://resources/sprite_packs/placeholder/town_0.png" id="2_town0"]
+[ext_resource type="Texture2D" path="res://resources/sprite_packs/placeholder/town_1.png" id="3_town1"]
+
+[resource]
+script = ExtResource("1_terrain")
+id = &"town"
+display_name = "Town"
+category = "Settlements"
+color = Color(0.75, 0.40, 0.32, 1)
+variants = Array[Texture2D]([ExtResource("2_town0"), ExtResource("3_town1")])
+kind = 1
+sprite_scale = 1.0
+random_flip = true

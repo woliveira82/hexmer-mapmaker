@@ -173,6 +173,8 @@ func _on_file_selected(path: String) -> void:
 
 
 func _exit_tree() -> void:
+	# Free the sibling dialogs only if their deferred add never happened (no parent); once
+	# added, the parent frees them, and freeing them here while it is tearing down crashes.
 	for dialog: Window in [_file_dialog, _busy_dialog]:
-		if is_instance_valid(dialog) and not dialog.is_inside_tree():
+		if is_instance_valid(dialog) and dialog.get_parent() == null:
 			dialog.free()

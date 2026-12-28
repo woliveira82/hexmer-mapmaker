@@ -1,6 +1,7 @@
 class_name TerrainPalette
 extends PanelContainer
-## Left tool panel: tool buttons, undo/redo and the terrain list.
+## Left tool panel: tool buttons, undo/redo and the terrain list. The list takes the panel's
+## remaining height and scrolls, so every terrain stays reachable on short windows.
 ## Emits requests; the main scene applies them to the [EditorController].
 
 ## Emitted when the user picks a tool.
@@ -88,6 +89,7 @@ func set_terrain(terrain_id: StringName) -> void:
 	for index: int in _terrain_list.item_count:
 		if _terrain_list.get_item_metadata(index) == terrain_id:
 			_terrain_list.select(index)
+			_terrain_list.ensure_current_is_visible()
 			return
 	_terrain_list.deselect_all()
 

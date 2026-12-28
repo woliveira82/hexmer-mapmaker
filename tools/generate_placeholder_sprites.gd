@@ -12,6 +12,10 @@ const TERRAINS: Array[String] = [
 	"grassland", "forest", "mountains", "water", "desert", "snow",
 	"ocean", "hills", "river", "tundra", "swamp", "jungle",
 ]
+## Object sprites (transparent background), seeded separately from the terrains. Append new
+## objects at the end for the same reason.
+const OBJECTS: Array[String] = ["house", "town", "castle", "ruins", "rocks", "pine_trees"]
+const OBJECT_SEED_BASE: int = 50_000
 
 
 func _init() -> void:
@@ -22,10 +26,22 @@ func _init() -> void:
 			rng.seed = 1000 * (t + 1) + v
 			var image := Image.create_empty(SIZE, SIZE, false, Image.FORMAT_RGBA8)
 			call("_draw_" + TERRAINS[t], image, rng)
-			var path: String = OUTPUT_DIR.path_join("%s_%d.png" % [TERRAINS[t], v])
-			var error: Error = image.save_png(ProjectSettings.globalize_path(path))
-			print("%s: %s" % [path, error_string(error)])
+			_save(image, "%s_%d.png" % [TERRAINS[t], v])
+	for o: int in OBJECTS.size():
+		for v: int in VARIANTS:
+			var rng := RandomNumberGenerator.new()
+			rng.seed = OBJECT_SEED_BASE + 1000 * o + v
+			var image := Image.create_empty(SIZE, SIZE, false, Image.FORMAT_RGBA8)
+			image.fill(Color(0, 0, 0, 0))
+			call("_draw_" + OBJECTS[o], image, rng)
+			_save(image, "%s_%d.png" % [OBJECTS[o], v])
 	quit()
+
+
+func _save(image: Image, file_name: String) -> void:
+	var path: String = OUTPUT_DIR.path_join(file_name)
+	var error: Error = image.save_png(ProjectSettings.globalize_path(path))
+	print("%s: %s" % [path, error_string(error)])
 
 
 # --- Terrains -------------------------------------------------------------------------------
@@ -174,6 +190,96 @@ func _draw_jungle(image: Image, rng: RandomNumberGenerator) -> void:
 
 
 # --- Drawing helpers ------------------------------------------------------------------------
+
+# --- Objects (transparent background, drawn whole above the terrain) -----------------------
+
+const WALL: Color = Color(0.86, 0.80, 0.66)
+const WALL_SHADE: Color = Color(0.66, 0.60, 0.48)
+const ROOF: Color = Color(0.70, 0.26, 0.20)
+const ROOF_SHADE: Color = Color(0.52, 0.18, 0.14)
+const STONE: Color = Color(0.62, 0.62, 0.64)
+const STONE_SHADE: Color = Color(0.42, 0.42, 0.46)
+const OUTLINE: Color = Color(0.16, 0.13, 0.11)
+
+
+## A small house: walls, a gabled roof, a door. [param size] is the wall width.
+func _house_at(image: Image, base: Vector2i, size: int, roof: Color) -> void:
+	var wall := Rect2i(base.x - size / 2, base.y - size * 2 / 3, size, size * 2 / 3)
+	_rect(image, wall.grow(1), OUTLINE)
+	_rect(image, wall, WALL)
+	_rect(image, Rect2i(wall.position.x + wall.size.x * 2 / 3, wall.position.y, wall.size.x / 3, wall.size.y), WALL_SHADE)
+	var peak := Vector2i(base.x, wall.position.y - size / 2)
+	_triangle(image, peak + Vector2i(0, -1), Vector2i(wall.position.x - 3, wall.position.y + 1), Vector2i(wall.end.x + 2, wall.position.y + 1), OUTLINE)
+	_triangle(image, peak, Vector2i(wall.position.x - 2, wall.position.y), Vector2i(wall.end.x + 1, wall.position.y), roof)
+	_triangle(image, peak, Vector2i(base.x, wall.position.y), Vector2i(wall.end.x + 1, wall.position.y), roof.darkened(0.25))
+	_rect(image, Rect2i(base.x - 1, base.y - size / 3, maxi(size / 5, 2), size / 3), OUTLINE)
+
+
+func _draw_house(image: Image, rng: RandomNumberGenerator) -> void:
+	var roof: Color = ROOF if rng.randf() < 0.6 else Color(0.40, 0.30, 0.22)
+	_house_at(image, Vector2i(32, 48), rng.randi_range(18, 22), roof)
+
+
+func _draw_town(image: Image, rng: RandomNumberGenerator) -> void:
+	var spots: Array[Vector2i] = [Vector2i(20, 34), Vector2i(44, 32), Vector2i(26, 52), Vector2i(46, 54)]
+	for p: Vector2i in spots:
+		var roof: Color = ROOF if rng.randf() < 0.7 else ROOF_SHADE
+		_house_at(image, p + Vector2i(rng.randi_range(-2, 2), rng.randi_range(-2, 2)), rng.randi_range(11, 14), roof)
+
+
+func _tower(image: Image, rect: Rect2i) -> void:
+	_rect(image, rect.grow(1), OUTLINE)
+	_rect(image, rect, STONE)
+	_rect(image, Rect2i(rect.position.x + rect.size.x * 2 / 3, rect.position.y, rect.size.x / 3, rect.size.y), STONE_SHADE)
+	for x: int in range(rect.position.x, rect.end.x, 4):
+		_rect(image, Rect2i(x, rect.position.y - 3, 2, 3), STONE)
+
+
+func _draw_castle(image: Image, rng: RandomNumberGenerator) -> void:
+	var wall := Rect2i(14, 34, 36, 18)
+	_tower(image, wall)
+	var keep_height: int = rng.randi_range(26, 32)
+	_tower(image, Rect2i(24, 52 - keep_height, 16, keep_height))
+	_tower(image, Rect2i(10, 26, 9, 26))
+	_tower(image, Rect2i(45, 26, 9, 26))
+	_rect(image, Rect2i(29, 42, 6, 10), OUTLINE)
+	_line(image, Vector2i(32, 52 - keep_height - 4), Vector2i(32, 52 - keep_height - 12), OUTLINE)
+	_rect(image, Rect2i(33, 52 - keep_height - 12, 7, 4), ROOF if rng.randf() < 0.5 else Color(0.25, 0.40, 0.75))
+
+
+func _draw_ruins(image: Image, rng: RandomNumberGenerator) -> void:
+	for i: int in 4:
+		var x: int = 12 + i * 11 + rng.randi_range(-2, 2)
+		var height: int = rng.randi_range(8, 26)
+		_rect(image, Rect2i(x - 1, 52 - height - 1, 8, height + 1), OUTLINE)
+		_rect(image, Rect2i(x, 52 - height, 6, height), STONE if i % 2 == 0 else STONE_SHADE)
+	for i: int in 6:
+		_disc(image, Vector2i(rng.randi_range(12, 52), rng.randi_range(50, 56)), rng.randi_range(1, 2), STONE_SHADE)
+
+
+func _draw_rocks(image: Image, rng: RandomNumberGenerator) -> void:
+	var count: int = rng.randi_range(3, 4)
+	for i: int in count:
+		var p := Vector2i(rng.randi_range(18, 46), rng.randi_range(34, 50))
+		var radius: int = rng.randi_range(5, 9)
+		_disc(image, p, radius + 1, OUTLINE)
+		_disc(image, p, radius, STONE_SHADE)
+		_disc(image, p + Vector2i(-radius / 3, -radius / 3), radius * 2 / 3, STONE)
+
+
+func _draw_pine_trees(image: Image, rng: RandomNumberGenerator) -> void:
+	var trees: Array[Vector2i] = []
+	for i: int in rng.randi_range(3, 4):
+		trees.append(Vector2i(rng.randi_range(16, 48), rng.randi_range(36, 54)))
+	trees.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y)
+	for p: Vector2i in trees:
+		var height: int = rng.randi_range(20, 28)
+		var half: int = height / 3
+		_rect(image, Rect2i(p.x - 1, p.y - 3, 3, 4), Color(0.36, 0.24, 0.14))
+		_triangle(image, Vector2i(p.x, p.y - height - 1), Vector2i(p.x - half - 1, p.y - 2), Vector2i(p.x + half + 1, p.y - 2), OUTLINE)
+		_triangle(image, Vector2i(p.x, p.y - height), Vector2i(p.x - half, p.y - 3), Vector2i(p.x + half, p.y - 3), Color(0.12, 0.38, 0.20))
+		_triangle(image, Vector2i(p.x, p.y - height), Vector2i(p.x, p.y - 3), Vector2i(p.x + half, p.y - 3), Color(0.08, 0.28, 0.15))
+
 
 func _fill_speckled(image: Image, rng: RandomNumberGenerator, color: Color, amount: float) -> void:
 	for y: int in SIZE:

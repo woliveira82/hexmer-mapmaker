@@ -51,7 +51,10 @@ layout_mode = 2
 layout_mode = 2
 
 [node name="TerrainPalette" parent="UI" unique_id=1163023235 instance=ExtResource("8_palette")]
+anchor_bottom = 1.0
 offset_top = 48.0
+offset_bottom = -48.0
+grow_vertical = 2
 
 [node name="TopBar" parent="UI" instance=ExtResource("10_top_bar")]
 

@@ -59,6 +59,16 @@ static func terrain_index(id: StringName) -> int:
 	return index
 
 
+## Returns how many terrain indexes are interned, including the reserved index 0.
+static func terrain_index_count() -> int:
+	return _terrain_ids.size()
+
+
+## Returns the terrain ID with interned [param index] (the empty ID for 0 or out of range).
+static func terrain_id_at(index: int) -> StringName:
+	return _terrain_ids[index] if index > 0 and index < _terrain_ids.size() else &""
+
+
 ## Returns true if [param other] has the same content.
 func equals(other: MapCell) -> bool:
 	return other != null and other.terrain_id == terrain_id and other.variant == variant

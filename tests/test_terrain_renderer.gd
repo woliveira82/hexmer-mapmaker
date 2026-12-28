@@ -152,6 +152,7 @@ func test_set_view_culls_and_switches_detail() -> void:
 	var map := _make_map(64, 64)
 	map.fill_layer(_layer_id(map, 0), MapCell.new(&"water"))
 	var renderer := _make_renderer(map)
+	var low: LowDetailTerrain = renderer.get_low_detail_view()
 	var first: TerrainChunk = renderer.get_chunks()[0]
 	renderer.set_view(first.bounds.grow(-1.0), 1.0)
 	assert_true(first.visible)
@@ -161,51 +162,113 @@ func test_set_view_culls_and_switches_detail() -> void:
 			hidden += 1
 	assert_gt(hidden, 10)
 	assert_false(renderer.is_low_detail())
-	assert_false(first.low_detail)
+	assert_false(low.is_active())
+	assert_false(low.visible)
 	renderer.set_view(Rect2(-1e6, -1e6, 2e6, 2e6), 0.05)
 	assert_true(renderer.is_low_detail(), "32 px hexes at 5 % are under 4 px")
-	for chunk: TerrainChunk in renderer.get_chunks():
-		assert_true(chunk.visible and chunk.low_detail)
+	assert_true(low.is_active() and low.visible)
+	for chunk: TerrainChunk in renderer.get_chunks() + renderer.get_object_chunks():
+		assert_false(chunk.visible, "chunks hidden while the GPU view draws")
 	renderer.set_map(_make_map(20, 20), _registry)
-	assert_true(renderer.get_chunks()[0].low_detail, "new chunks get the current detail level")
+	for chunk: TerrainChunk in renderer.get_chunks():
+		assert_false(chunk.visible, "new chunks get the current detail level")
+	renderer.set_view(Rect2(-1e6, -1e6, 2e6, 2e6), 1.0)
+	assert_false(low.visible)
+	assert_true(renderer.get_chunks()[0].visible)
 
 
-func test_low_detail_image_uses_top_visible_layer() -> void:
-	var map := _make_map(16, 16)
+## Returns the renderer's low-detail view, switched on and up to date.
+func _low_detail(map: MapData) -> LowDetailTerrain:
+	var renderer := _make_renderer(map)
+	renderer.set_view(Rect2(-1e6, -1e6, 2e6, 2e6), 0.01)
+	var low: LowDetailTerrain = renderer.get_low_detail_view()
+	low.flush()
+	return low
+
+
+## Returns the interned terrain index stored in pixel (col, row) of a code image.
+func _terrain_at(image: Image, offset: Vector2i) -> int:
+	var data: PackedByteArray = image.get_data()
+	var code: int = data.decode_s32((offset.y * image.get_width() + offset.x) * 4)
+	return code >> MapCell.VARIANT_BITS
+
+
+func test_low_detail_uploads_layer_codes_in_stack_order() -> void:
+	var map := _make_map(30, 20)
 	var base: int = _layer_id(map, 0)
 	var details: int = _layer_id(map, 1)
-	map.fill_layer(base, MapCell.new(&"water"))
-	var hex: Vector2i = HexCoordinates.even_r_to_axial(Vector2i(3, 2))
-	map.set_cell(details, hex, MapCell.new(&"desert"))
-	map.set_layer_visible(_layer_id(map, 2), false)
-	var chunk: TerrainChunk = _make_renderer(map).get_chunks()[0]
-	var image: Image = chunk.build_low_detail_image()
-	assert_eq(image.get_size(), Vector2i(16, 16))
+	map.fill_layer(base, MapCell.new(&"water", 2))
+	map.set_cell(details, HexCoordinates.even_r_to_axial(Vector2i(3, 2)), MapCell.new(&"desert"))
+	var low := _low_detail(map)
+	var image: Image = LowDetailTerrain.codes_image(map.get_layer(base), map.grid)
+	assert_eq(image.get_size(), Vector2i(30, 20))
+	assert_eq(image.get_data(), map.get_layer(base).get_codes().to_byte_array(), "codes copied as-is")
+	var detail_image: Image = LowDetailTerrain.codes_image(map.get_layer(details), map.grid)
+	assert_eq(_terrain_at(detail_image, Vector2i(3, 2)), MapCell.terrain_index(&"desert"))
+	assert_eq(_terrain_at(detail_image, Vector2i(4, 2)), 0)
+	assert_eq(low.get_upload_count(base), 1)
+	for i: int in map.layer_count():
+		assert_eq(low.get_layer_node(_layer_id(map, i)).get_index(), i, "bottom layer first")
+
+
+func test_low_detail_palette_has_terrain_colours() -> void:
+	var map := _make_map(4, 4)
+	map.fill_layer(_layer_id(map, 0), MapCell.new(&"unknown_terrain_xyz"))
+	var low := _low_detail(map)
+	assert_eq(LowDetailTerrain.palette_image(_registry, low.missing_color).get_width(), MapCell.terrain_index_count())
 	var water: Color = _registry.get_definition(&"water").color
-	var desert: Color = _registry.get_definition(&"desert").color
-	assert_true(_close(image.get_pixel(3, 2), desert), "upper layer wins")
-	assert_true(_close(image.get_pixel(4, 2), water))
-	map.set_layer_visible(details, false)
-	assert_true(_close(chunk.build_low_detail_image().get_pixel(3, 2), water), "hidden layer ignored")
+	assert_true(_close(low.get_palette_color(MapCell.terrain_index(&"water")), water))
+	assert_eq(low.get_palette_color(0).a, 0.0, "index 0 is empty")
+	assert_true(_close(low.get_palette_color(MapCell.terrain_index(&"unknown_terrain_xyz")), low.missing_color))
 
 
-func test_low_detail_image_is_transparent_where_empty_and_clipped_at_map_edge() -> void:
-	var map := _make_map(20, 18)
-	var renderer := _make_renderer(map)
-	var corner: TerrainChunk = renderer.get_chunk_for(HexCoordinates.even_r_to_axial(Vector2i(17, 17)))
-	var image: Image = corner.build_low_detail_image()
-	assert_eq(image.get_size(), Vector2i(4, 2), "chunk clipped to the 20 × 18 map")
-	assert_eq(image.get_pixel(0, 0).a, 0.0)
+func test_low_detail_follows_edits_and_layer_visibility() -> void:
+	var map := _make_map(20, 20)
+	var base: int = _layer_id(map, 0)
+	var low := _low_detail(map)
+	var hex: Vector2i = HexCoordinates.even_r_to_axial(Vector2i(5, 6))
+	assert_eq(low.get_upload_count(base), 1)
+	map.set_cell(base, hex, MapCell.new(&"snow"))
+	map.set_cell(base, hex + Vector2i(1, 0), MapCell.new(&"snow"))
+	low.flush()
+	assert_eq(low.get_upload_count(base), 2, "several edits, one upload")
+	assert_eq(low.get_upload_count(_layer_id(map, 1)), 1, "other layers untouched")
+	map.fill_layer(base, MapCell.new(&"forest"))
+	low.flush()
+	assert_eq(low.get_upload_count(base), 3)
+	low.set_active(false)
+	map.fill_layer(base, MapCell.new(&"snow"))
+	low.flush()
+	assert_eq(low.get_upload_count(base), 3, "no uploads while inactive")
+	low.set_active(true)
+	assert_eq(low.get_upload_count(base), 4, "caught up on activation")
+	map.set_layer_visible(base, false)
+	low.flush()
+	assert_false(low.get_layer_node(base).visible)
+	var added: MapLayer = map.add_layer("Extra")
+	low.flush()
+	assert_eq(low.get_layer_node(added.id).get_index(), map.layer_count() - 1)
+	map.remove_layer(added.id)
+	low.flush()
+	assert_null(low.get_layer_node(added.id))
 
 
-func test_low_detail_transform_puts_pixels_on_hexes() -> void:
+func test_low_detail_is_cheap_on_large_maps() -> void:
+	var map := _make_map(1000, 1000)
+	map.fill_layer(_layer_id(map, 0), MapCell.new(&"grassland"))
+	map.fill_layer(_layer_id(map, 1), MapCell.new(&"water"))
+	var low := _low_detail(map)
+	var started: int = Time.get_ticks_msec()
+	map.fill_layer(_layer_id(map, 0), MapCell.new(&"desert"))
+	map.fill_layer(_layer_id(map, 1), MapCell.new(&"snow"))
+	low.flush()
+	assert_lt(Time.get_ticks_msec() - started, 500, "two 1000 × 1000 layers update well under a second")
+
+
+func test_shader_mapping_matches_pixel_to_hex() -> void:
 	for orientation: HexLayout.HexOrientation in ORIENTATIONS:
-		var map := _make_map(40, 40, orientation)
-		var renderer := _make_renderer(map)
-		for offset: Vector2i in [Vector2i(16, 16), Vector2i(20, 18), Vector2i(23, 21), Vector2i(31, 31)]:
-			var hex: Vector2i = HexCoordinates.even_r_to_axial(offset)
-			var chunk: TerrainChunk = renderer.get_chunk_for(hex)
-			var pixel_center := Vector2(offset - Vector2i(16, 16)) + Vector2(0.5, 0.5)
-			var placed: Vector2 = chunk.get_low_detail_transform() * pixel_center
-			var error: float = placed.distance_to(map.layout.hex_to_pixel(hex))
-			assert_lt(error, map.layout.hex_size.x * 0.5, "%s offset %s within a quarter hex width" % [orientation, offset])
+		var layout := HexLayout.new(orientation, Vector2(24, 20))
+		var columns: Array[Vector2] = LowDetailTerrain.to_hex_columns(layout)
+		for point: Vector2 in [Vector2(0, 0), Vector2(123.5, -40.25), Vector2(-999, 777)]:
+			var frac: Vector2 = columns[0] * point.x + columns[1] * point.y + columns[2]
+			assert_almost_eq(frac, layout.pixel_to_hex_fractional(point), Vector2(1e-4, 1e-4))

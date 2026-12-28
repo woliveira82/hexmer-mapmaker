@@ -264,3 +264,21 @@ func test_file_menu_items_use_input_map_shortcuts() -> void:
 	assert_true(save.matches_event(ctrl_s))
 	ctrl_s.shift_pressed = true
 	assert_false(save.matches_event(ctrl_s), "Ctrl+Shift+S is Save As, not Save")
+
+
+func test_untitled_maps_are_saved_in_the_maps_folder() -> void:
+	var maps: String = ProjectFiles.maps_dir()
+	assert_eq(maps, ProjectSettings.globalize_path("res://maps").simplify_path())
+	assert_true(DirAccess.dir_exists_absolute(maps))
+	_files.save_as()
+	var dialog: FileDialog = _files.get_save_dialog()
+	assert_eq(dialog.current_dir.simplify_path(), maps)
+	dialog.hide()
+
+
+func test_saved_maps_are_saved_next_to_their_file() -> void:
+	_files.document.mark_saved(OS.get_user_data_dir().path_join("some_map.hexmer"))
+	_files.save_as()
+	var dialog: FileDialog = _files.get_save_dialog()
+	assert_eq(dialog.current_dir.simplify_path(), OS.get_user_data_dir().simplify_path())
+	dialog.hide()

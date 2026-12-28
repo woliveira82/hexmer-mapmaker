@@ -82,3 +82,22 @@ func test_export_does_not_change_the_map_or_its_saved_state() -> void:
 	_dialog.export_to(PNG_PATH)
 	assert_eq(MapSerializer.to_json(_map()), before)
 	assert_false(_files.document.is_dirty)
+
+
+func test_first_export_starts_in_the_maps_folder() -> void:
+	_main.call("show_export_dialog")
+	assert_eq(_dialog.get_file_dialog().current_dir.simplify_path(), ProjectFiles.maps_dir())
+	_dialog.get_file_dialog().current_dir = OS.get_user_data_dir()
+	_dialog.hide()
+	_main.call("show_export_dialog")
+	assert_eq(_dialog.get_file_dialog().current_dir.simplify_path(), OS.get_user_data_dir().simplify_path(),
+		"later exports start where the last one went")
+	_dialog.hide()
+
+
+func test_labels_option_controls_annotations() -> void:
+	_main.call("show_export_dialog")
+	assert_true(_dialog.get_settings().show_annotations, "on by default")
+	_dialog.set_options(100.0, false, false, false)
+	assert_false(_dialog.get_settings().show_annotations)
+	_dialog.hide()

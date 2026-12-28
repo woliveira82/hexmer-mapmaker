@@ -12,12 +12,10 @@ extends Node2D
 ## Markers smaller than this radius on screen are not drawn.
 @export var min_marker_px: float = 1.5
 ## Colour of the outline around text and markers.
-@export var outline_color: Color = Color(0.0, 0.0, 0.0, 0.85)
+@export var outline_color: Color = MapAnnotation.OUTLINE_COLOR
 ## Marker outline width in screen pixels.
 @export var marker_outline_px: float = 1.5
 
-## Text outline width relative to the font size.
-const TEXT_OUTLINE_FACTOR: float = 0.18
 ## Rough average glyph width relative to the font size, for culling.
 const GLYPH_WIDTH_FACTOR: float = 0.7
 
@@ -116,7 +114,7 @@ func _draw_text(item: Item, layout: HexLayout) -> void:
 	draw_set_transform(item.center + annotation.text_center_offset(layout), 0.0, Vector2.ONE / _zoom)
 	var width: float = _font.get_string_size(annotation.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_px).x
 	var baseline := Vector2(-width / 2.0, (_font.get_ascent(font_px) - _font.get_descent(font_px)) / 2.0)
-	var outline_px: int = maxi(1, roundi(font_px * TEXT_OUTLINE_FACTOR))
+	var outline_px: int = maxi(1, roundi(font_px * MapAnnotation.TEXT_OUTLINE_FACTOR))
 	draw_string_outline(_font, baseline, annotation.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_px, outline_px, outline_color)
 	draw_string(_font, baseline, annotation.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_px, annotation.color)
 	draw_set_transform(Vector2.ZERO)

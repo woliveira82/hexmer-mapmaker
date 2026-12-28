@@ -390,12 +390,23 @@
     layers above the grid, culled to the view; markers are outlined polygons, text is outlined
     and rasterised at screen resolution (sharp at any zoom); labels under 5 px are skipped.
   - Palette tool buttons are now a 3-column grid (five tools).
+- [x] Default folders, 352 tests green: untitled maps open / save in `maps/` (next to the
+  project; next to the executable in exported builds; created on demand, git-ignored except
+  `maps/.gdignore`, which stops Godot importing exported PNGs). Saved maps use their own
+  folder. The first PNG export of a session starts in `maps/`, later ones where the last went.
 - [ ] Step 2b manual check: add / edit / delete labels and markers, undo, hide/lock the layer,
   save and reopen.
-- [ ] Step 2b-3: annotations in PNG export (CPU text rendering for `MapImageRenderer`).
+- [x] Step 2b-3: annotations in PNG export, 359 tests green
+  - `AnnotationPainter` (`scripts/rendering/`): paints the visible layers' annotations above
+    the grid. Text is shaped with `TextLine` and each glyph (and its outline glyph) is copied
+    from the font's glyph cache (`TextServer.font_get_texture_image` / `font_get_glyph_uv_rect`),
+    so it works headless; same font, geometry and outline as on screen. Markers are rasterised
+    with 3 × 3 anti-aliasing and an outline. Glyph and marker stamps are cached per export.
+    Labels under 4 px are skipped; fonts are capped at 1024 px.
+  - Export dialog: "Draw labels and markers" (on by default; `Settings.show_annotations`).
 
 ## Known issues
-- PNG export does not include annotations yet (Step 2b-3). Annotations can't be dragged to
+- Annotations can't be dragged to
   another hex; delete and re-add instead. The Label tool on a hidden/locked active layer does
   nothing (same hint as painting: the status bar flag).
 - Objects always draw above every terrain hex, whatever their layer order. Forests from the

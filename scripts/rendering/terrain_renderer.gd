@@ -5,13 +5,14 @@ extends Node2D
 ## touch; layer changes (visibility, order, removal) redraw all chunks. Chunks outside the
 ## view given to [method set_view] are hidden, so Godot skips drawing them until they are
 ## shown again (it redraws a chunk whenever it becomes visible). When hexes are smaller than
-## [member detail_min_hex_pixels] on screen, chunks switch to cheap one-pixel-per-hex drawing.
+## [member detail_min_hex_pixels] on screen, all chunks are hidden and a [LowDetailTerrain]
+## draws flat terrain colours on the GPU instead (objects are not drawn then).
 ## OBJECT cells are drawn by a second set of chunks added after all ground chunks, so objects
 ## always draw above terrain (see [member TerrainChunk.object_pass]).
 
 ## Chunk edge length in offset cells.
 @export_range(1, 128) var chunk_size: int = 16
-## Below this on-screen hex radius (pixels), chunks draw flat colours instead of sprites.
+## Below this on-screen hex radius (pixels), flat colours replace sprites.
 @export var detail_min_hex_pixels: float = 4.0
 
 var _map: MapData
@@ -21,6 +22,12 @@ var _object_chunks: Dictionary[Vector2i, TerrainChunk] = {}
 var _view_rect: Rect2
 var _has_view: bool = false
 var _low_detail: bool = false
+var _low_detail_view := LowDetailTerrain.new()
+
+
+func _init() -> void:
+	_low_detail_view.name = "LowDetail"
+	add_child(_low_detail_view)
 
 
 ## Sets the map to draw and the registry that resolves its terrain IDs, then rebuilds all chunks.
@@ -33,9 +40,16 @@ func set_map(map: MapData, registry: TerrainRegistry) -> void:
 	_registry = registry
 	_rebuild_chunks()
 	if _map != null:
+		_low_detail_view.set_map(_map, _registry)
+	if _map != null:
 		_map.cells_changed.connect(_on_cells_changed)
 		_map.layer_content_changed.connect(_on_layer_content_changed)
 		_map.layers_changed.connect(redraw_all)
+
+
+## Returns the GPU view used when zoomed far out.
+func get_low_detail_view() -> LowDetailTerrain:
+	return _low_detail_view
 
 
 ## Shows only the chunks overlapping [param view_rect] (map space), and picks the detail
@@ -44,6 +58,7 @@ func set_view(view_rect: Rect2, zoom_level: float) -> void:
 	_view_rect = view_rect
 	_has_view = true
 	_low_detail = _map != null and _map.layout.hex_size.x * zoom_level < detail_min_hex_pixels
+	_low_detail_view.set_active(_low_detail)
 	for chunk: TerrainChunk in _all_chunks():
 		_apply_view(chunk)
 
@@ -72,10 +87,12 @@ func get_chunk_for(hex: Vector2i) -> TerrainChunk:
 	return _chunks.get(_chunk_key(hex))
 
 
-## Queues a redraw of every chunk.
+## Queues a redraw of everything, e.g. after the layer stack or the terrain library changed.
 func redraw_all() -> void:
 	for chunk: TerrainChunk in _all_chunks():
 		chunk.queue_redraw()
+	_low_detail_view.mark_layers_changed()
+	_low_detail_view.mark_palette_dirty()
 
 
 ## Returns the distinct chunks that draw any of [param hexes].
@@ -91,7 +108,8 @@ func get_chunks_for(hexes: Array[Vector2i]) -> Array[TerrainChunk]:
 	return result
 
 
-func _on_cells_changed(_layer_id: int, hexes: Array[Vector2i]) -> void:
+func _on_cells_changed(layer_id: int, hexes: Array[Vector2i]) -> void:
+	_low_detail_view.mark_layer_dirty(layer_id)
 	var touched: Dictionary[Vector2i, bool] = {}
 	for hex: Vector2i in hexes:
 		touched[_chunk_key(hex)] = true
@@ -102,8 +120,10 @@ func _on_cells_changed(_layer_id: int, hexes: Array[Vector2i]) -> void:
 				chunk.queue_redraw()
 
 
-func _on_layer_content_changed(_layer_id: int) -> void:
-	redraw_all()
+func _on_layer_content_changed(layer_id: int) -> void:
+	for chunk: TerrainChunk in _all_chunks():
+		chunk.queue_redraw()
+	_low_detail_view.mark_layer_dirty(layer_id)
 
 
 func _chunk_key(hex: Vector2i) -> Vector2i:
@@ -144,5 +164,5 @@ func _all_chunks() -> Array[TerrainChunk]:
 func _apply_view(chunk: TerrainChunk) -> void:
 	# Objects may reach up to a hex beyond their chunk (scale up to 2, plus offset).
 	var reach: Vector2 = _map.layout.hex_size * (TerrainDefinition.MAX_SPRITE_SCALE + 1.0) if chunk.object_pass else Vector2.ZERO
-	chunk.visible = not _has_view or chunk.bounds.grow_individual(reach.x, reach.y, reach.x, reach.y).intersects(_view_rect)
-	chunk.low_detail = _low_detail
+	chunk.visible = not _low_detail and (not _has_view \
+		or chunk.bounds.grow_individual(reach.x, reach.y, reach.x, reach.y).intersects(_view_rect))

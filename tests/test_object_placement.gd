@@ -180,8 +180,14 @@ func test_low_detail_ignores_objects() -> void:
 	var registry := _registry_with_object()
 	var map := _map_with(registry)
 	map.set_cell(map.get_layers()[4].id, Vector2i(0, 0), MapCell.new(&"tower"))
-	var image: Image = _chunk(map, registry, false).build_low_detail_image()
-	assert_eq(image.get_pixel(0, 0), Color.GREEN, "terrain colour, not the object's")
+	var renderer := TerrainRenderer.new()
+	add_child_autofree(renderer)
+	renderer.set_map(map, registry)
+	renderer.set_view(Rect2(-1e6, -1e6, 2e6, 2e6), 0.01)
+	var low: LowDetailTerrain = renderer.get_low_detail_view()
+	low.flush()
+	assert_eq(low.get_palette_color(MapCell.terrain_index(&"tower")).a, 0.0, "objects are transparent: the terrain below shows")
+	assert_eq(low.get_palette_color(MapCell.terrain_index(&"grass")), Color.GREEN)
 
 
 func test_renderer_adds_object_chunks_after_ground_chunks() -> void:

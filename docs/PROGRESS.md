@@ -404,6 +404,24 @@
     with 3 × 3 anti-aliasing and an outline. Glyph and marker stamps are cached per export.
     Labels under 4 px are skipped; fonts are capped at 1024 px.
   - Export dialog: "Draw labels and markers" (on by default; `Settings.show_annotations`).
+- [x] Step 3a: GPU low-detail terrain for large maps, 361 tests green
+  - `LowDetailTerrain` (`scripts/rendering/`, child of `TerrainRenderer`): when hexes are under
+    4 px on screen, all chunks are hidden and each visible layer is one map-sized rectangle
+    whose shader (`low_detail_terrain.gdshader`) finds the exact hex under each pixel
+    (pixel → axial → cube rounding → even-r, as `HexLayout` / `HexCoordinates`) and colours it
+    from a palette texture (one texel per interned terrain index; objects transparent,
+    unknown IDs magenta). Layer cell codes go to the GPU with native copies only
+    (`get_codes().to_byte_array()` → RGBA8 image); edits mark the layer dirty and upload once
+    per frame, only while zoomed out. Replaces the per-chunk GDScript images
+    (`TerrainChunk.low_detail` / `build_low_detail_image()` removed).
+  - `MapCell.terrain_index_count()` / `terrain_id_at()` for the palette.
+  - Measured on a 1000 × 1000 map with two filled layers (GL Compatibility, WSLg, GTX 1660):
+    switching to low detail ≈ 0.4 s once (was 7.3 s headless with the old path), a full-layer
+    fill ≈ 80 ms, single-hex edits 1.5–7 ms after the first upload (~75 ms GPU warm-up).
+  - Verified on a real renderer in both orientations: hexes are exact (selection outlines line
+    up); the old quarter-hex placement error is gone.
+- [ ] Step 3a manual check (Windows): zoom out on a 1000 × 1000 map, generate / fill / paint
+  while zoomed out, toggle layers, import or remove a sprite pack.
 
 ## Known issues
 - Annotations can't be dragged to
@@ -446,12 +464,9 @@
 - The grid overlay is not a row in the layer panel (spec lists it as a layer); it is always shown.
 - Layers can only be reordered with Up/Down; no drag-and-drop yet.
 - No "select all" or "invert selection" yet.
-- Large maps, zoomed out: when the whole 1000 × 1000 map is on screen, every chunk redraws
-  its low-detail image in GDScript (~2.5 s after Apply or a big fill; zoomed in, a frame is
-  ~15 ms). Fix: upload each layer's code array as a texture (`to_byte_array()`, no per-hex
-  loop) and colour it with a palette shader.
-- Low-detail mode places each hex pixel within a quarter hex of its true position (even-r
-  rows alternate a half-hex shift). Only visible below 4 px hexes.
+- Zoomed out (low detail), objects are not drawn and terrain shows flat colours. Each
+  visible layer keeps a full-map texture on the GPU (4 bytes per hex: 4 MB per layer at
+  1000 × 1000), empty layers included.
 - GDScript consts can't use `PackedStringArray(...)` constructors; use typed `Array[String]`.
 - The layout enum is `HexLayout.HexOrientation`; plain `Orientation` clashes with Godot's
   global `Orientation` enum.

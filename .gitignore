@@ -5,3 +5,12 @@ export/
 CLAUDE.local.md
 .claude/
 /android/
+
+# Saved maps and test exports (the folder is kept; .gdignore stops Godot importing it)
+/maps/*
+!/maps/.gdignore
+
+# Manual test output in the project root
+/*.png
+/*.png.import
+/*.hexmer

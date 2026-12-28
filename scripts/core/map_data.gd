@@ -8,6 +8,8 @@ signal cells_changed(layer_id: int, hexes: Array[Vector2i])
 ## Emitted when a whole layer's content changed at once (e.g. a fill); listeners should
 ## treat every hex on that layer as changed.
 signal layer_content_changed(layer_id: int)
+## Emitted when an annotation on layer [param layer_id] is added, changed or removed.
+signal annotations_changed(layer_id: int, hex: Vector2i)
 ## Emitted when layers are added, removed, reordered, renamed, hidden or locked.
 signal layers_changed
 
@@ -211,3 +213,22 @@ func set_codes(layer_id: int, indices: PackedInt32Array, codes: PackedInt32Array
 			hexes[i] = grid.hex_at(indices[i])
 		cells_changed.emit(layer_id, hexes)
 	return indices.size()
+
+
+# --- Annotations ----------------------------------------------------------------------------
+
+## Returns the annotation at [param hex] on layer [param layer_id], or null.
+func get_annotation(layer_id: int, hex: Vector2i) -> MapAnnotation:
+	var layer: MapLayer = get_layer(layer_id)
+	return layer.get_annotation(hex) if layer != null else null
+
+
+## Sets the annotation at [param hex] on layer [param layer_id]; null (or an empty
+## annotation) removes it. Emits [signal annotations_changed]. Returns false if the layer
+## is missing or the hex is outside the map.
+func set_annotation(layer_id: int, hex: Vector2i, annotation: MapAnnotation) -> bool:
+	var layer: MapLayer = get_layer(layer_id)
+	if layer == null or not grid.contains(hex) or not layer.set_annotation(hex, annotation):
+		return false
+	annotations_changed.emit(layer_id, hex)
+	return true

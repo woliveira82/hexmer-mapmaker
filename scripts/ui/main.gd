@@ -30,6 +30,7 @@ var _loaded_sources: Array[String] = []
 @onready var _terrain_renderer: TerrainRenderer = $TerrainRenderer
 @onready var _renderer: HexMapRenderer = $HexMapRenderer
 @onready var _highlight: HexHighlight = $HexHighlight
+@onready var _annotation_renderer: AnnotationRenderer = $AnnotationRenderer
 @onready var _camera: MapCamera = $MapCamera
 @onready var _status_bar: StatusBar = $UI/StatusBar
 @onready var _settings_panel: MapSettingsPanel = $UI/RightColumn/MapSettingsPanel
@@ -40,6 +41,7 @@ var _loaded_sources: Array[String] = []
 @onready var _export_dialog: ExportDialog = $ExportDialog
 @onready var _generate_dialog: GenerateDialog = $GenerateDialog
 @onready var _pack_dialog: SpritePackDialog = $SpritePackDialog
+@onready var _annotation_dialog: AnnotationDialog = $AnnotationDialog
 
 
 func _ready() -> void:
@@ -56,6 +58,8 @@ func _ready() -> void:
 	_controller.hovered_changed.connect(_on_hovered_changed)
 	_controller.selection_changed.connect(_on_selection_changed)
 	_controller.selection_preview_changed.connect(_highlight.set_preview)
+	_controller.annotation_requested.connect(_on_annotation_requested)
+	_annotation_dialog.annotation_submitted.connect(_controller.set_annotation)
 	_camera.view_changed.connect(_on_view_changed)
 	_settings_panel.settings_applied.connect(_on_settings_applied)
 	_settings_panel.set_settings(map_width, map_height, orientation, hex_size)
@@ -205,6 +209,7 @@ func _show_map() -> void:
 	var layout: HexLayout = _map.layout
 	_terrain_renderer.set_map(_map, _registry)
 	_renderer.set_map(grid, layout)
+	_annotation_renderer.set_map(_map)
 	_highlight.layout = layout
 	_on_selection_changed()
 	_status_bar.set_map_info(grid.width, grid.height, layout.orientation)
@@ -481,6 +486,11 @@ func _show_active_layer() -> void:
 		_status_bar.set_active_layer(layer.name, layer.visible, layer.locked)
 
 
+## Opens the label editor for the hex the Label tool clicked.
+func _on_annotation_requested(layer_id: int, hex: Vector2i, current: MapAnnotation) -> void:
+	_annotation_dialog.open_for(layer_id, hex, current, _map.get_layer(layer_id).name)
+
+
 func _on_terrain_selected(terrain_id: StringName) -> void:
 	_controller.active_terrain = terrain_id
 	# Picking a terrain means "paint with it", unless a terrain tool is already active.
@@ -497,6 +507,7 @@ func _on_view_changed() -> void:
 	var view_rect: Rect2 = _camera.get_view_rect()
 	_terrain_renderer.set_view(view_rect, _camera.get_zoom_level())
 	_renderer.set_view(view_rect, _camera.get_zoom_level())
+	_annotation_renderer.set_view(view_rect, _camera.get_zoom_level())
 	_highlight.set_zoom(_camera.get_zoom_level())
 	_status_bar.set_zoom(_camera.get_zoom_level())
 	# The map moved under a stationary cursor, so the hovered hex may have changed.

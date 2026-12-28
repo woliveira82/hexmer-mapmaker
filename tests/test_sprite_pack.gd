@@ -288,7 +288,7 @@ func test_project_file_round_trips_pack_paths() -> void:
 	var map := MapData.create_default(HexGrid.new(2, 2), HexLayout.new())
 	map.sprite_packs = ["C:/maps/packs/forest", "D:/art/fire"] as Array[String]
 	var data: Dictionary = MapSerializer.to_dict(map, {}, "C:/maps")
-	assert_eq(data["format_version"], 3)
+	assert_gte(data["format_version"], 3, "sprite packs need format 3 or later")
 	assert_eq(data["sprite_packs"], ["packs/forest", "D:/art/fire"] as Array[String])
 	var loaded := MapSerializer.from_json(JSON.stringify(data), "C:/maps")
 	assert_true(loaded.ok(), loaded.error)

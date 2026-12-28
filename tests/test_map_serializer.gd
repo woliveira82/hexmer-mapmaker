@@ -30,6 +30,11 @@ func _make_map(orientation: HexLayout.HexOrientation) -> MapData:
 	map.metadata = {"name": "Test map", "tags": ["a", "b"]}
 	map.generation = {"seed": "9007199254740993", "land_ratio": 0.45, "continent_count": 3}
 	map.terrain_sources = [TerrainRegistry.STARTER_TERRAIN_DIR]
+	map.set_annotation(layers[5].id, HexCoordinates.even_r_to_axial(Vector2i(2, 3)),
+		MapAnnotation.new("Old \"Mill\" — ñ", MapAnnotation.Marker.STAR, Color(1.0, 0.8, 0.0, 0.5), 1.5))
+	map.set_annotation(layers[5].id, HexCoordinates.even_r_to_axial(Vector2i(6, 0)), MapAnnotation.new("Capital"))
+	map.set_annotation(layers[0].id, HexCoordinates.even_r_to_axial(Vector2i(0, 4)),
+		MapAnnotation.new("", MapAnnotation.Marker.CROSS, Color.RED, 0.25))
 	return map
 
 
@@ -41,7 +46,12 @@ func _describe(map: MapData) -> Dictionary:
 		for hex: Vector2i in layer.used_hexes():
 			var cell: MapCell = layer.get_cell(hex)
 			cells[hex] = "%s:%d" % [cell.terrain_id, cell.variant]
-		layers.append([layer.id, layer.name, layer.visible, layer.locked, layer.cell_count(), cells])
+		var annotations: Dictionary = {}
+		var by_hex: Dictionary[Vector2i, MapAnnotation] = layer.get_annotations()
+		for hex: Vector2i in by_hex:
+			var a: MapAnnotation = by_hex[hex]
+			annotations[hex] = [a.text, a.marker, a.color.to_html(true), a.size]
+		layers.append([layer.id, layer.name, layer.visible, layer.locked, layer.cell_count(), cells, annotations])
 	return {
 		"size": Vector2i(map.grid.width, map.grid.height),
 		"orientation": map.layout.orientation,
@@ -284,4 +294,65 @@ func test_rejects_bad_layers() -> void:
 	for case: Array in cases:
 		var data := _valid()
 		data["layers"] = case[0]
+		_assert_fails(data, case[1])
+
+
+# --- Annotations ----------------------------------------------------------------------------
+
+func test_annotations_are_written_per_layer_in_row_order() -> void:
+	var map := _make_map(HexLayout.HexOrientation.POINTY_TOP)
+	var data: Dictionary = MapSerializer.to_dict(map)
+	var with_annotations: Array = []
+	for entry: Dictionary in data["layers"]:
+		if entry.has("annotations"):
+			with_annotations.append(entry)
+	assert_eq(with_annotations.size(), 2, "only layers with annotations get the list")
+	var annotations: Array = map.get_layers().filter(func(l: MapLayer) -> bool: return l.annotation_count() == 2)
+	assert_eq(annotations.size(), 1)
+	for entry: Dictionary in with_annotations:
+		if entry["annotations"].size() == 2:
+			assert_eq(entry["annotations"][0]["text"], "Capital", "row 0 comes before row 3")
+			assert_eq(entry["annotations"][1]["marker"], "star")
+			assert_eq(entry["annotations"][1]["color"], "#ffcc0080")
+
+
+func test_format_3_files_load_without_annotations() -> void:
+	var data := _valid()
+	data["format_version"] = 3
+	var result := _load_dict(data)
+	assert_true(result.ok(), result.error)
+	assert_eq(result.map.get_layers()[0].annotation_count(), 0)
+
+
+func test_annotation_defaults() -> void:
+	var data := _valid()
+	data["format_version"] = MapSerializer.FORMAT_VERSION
+	data["layers"][0]["annotations"] = [{"q": 1, "r": 0, "text": "Ford"}]
+	var result := _load_dict(data)
+	assert_true(result.ok(), result.error)
+	var annotation: MapAnnotation = result.map.get_annotation(1, Vector2i(1, 0))
+	assert_eq(annotation.text, "Ford")
+	assert_eq(annotation.marker, MapAnnotation.Marker.NONE)
+	assert_eq(annotation.color, MapAnnotation.DEFAULT_COLOR)
+	assert_eq(annotation.size, MapAnnotation.DEFAULT_SIZE)
+
+
+func test_rejects_bad_annotations() -> void:
+	var cases: Array = [
+		["nope", "\"annotations\" must be a list"],
+		[[5], "must be an object"],
+		[[{"q": 5, "r": 0, "text": "A"}], "axial coordinates"],
+		[[{"q": 0, "text": "A"}], "axial coordinates"],
+		[[{"q": 0, "r": 0, "text": 3}], "\"text\""],
+		[[{"q": 0, "r": 0, "text": "x".repeat(MapAnnotation.MAX_TEXT_LENGTH + 1)}], "\"text\""],
+		[[{"q": 0, "r": 0, "text": "A", "marker": "moon"}], "\"marker\""],
+		[[{"q": 0, "r": 0, "text": "A", "color": "nope"}], "\"color\""],
+		[[{"q": 0, "r": 0, "text": "A", "size": 10}], "\"size\""],
+		[[{"q": 0, "r": 0, "text": "A", "size": "big"}], "\"size\""],
+		[[{"q": 0, "r": 0, "text": "  "}], "no text and no marker"],
+		[[{"q": 0, "r": 0, "text": "A"}, {"q": 0, "r": 0, "text": "B"}], "already has an annotation"],
+	]
+	for case: Array in cases:
+		var data := _valid()
+		data["layers"][0]["annotations"] = case[0]
 		_assert_fails(data, case[1])

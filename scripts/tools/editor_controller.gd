@@ -4,7 +4,7 @@ extends RefCounted
 ## tool, layer and terrain, and the undo history. Works in map-space positions; converting
 ## from screen space is the view's job.
 
-enum Tool { SELECT, PAINT, ERASE, FILL }
+enum Tool { SELECT, PAINT, ERASE, FILL, ANNOTATE }
 
 ## Emitted when the hovered hex changes. [param inside] is false when off the map.
 signal hovered_changed(hex: Vector2i, inside: bool)
@@ -14,6 +14,10 @@ signal selection_changed
 ## (clipped to the map) and how it will combine with the selection. Emitted once more with
 ## [param active] false when the drag ends.
 signal selection_preview_changed(rect: Rect2i, mode: HexSelection.Mode, active: bool)
+## Emitted when the Label tool clicks a hex: the UI should let the user edit the annotation
+## at [param hex] on layer [param layer_id] ([param current] is null for a new one) and
+## then call [method set_annotation].
+signal annotation_requested(layer_id: int, hex: Vector2i, current: MapAnnotation)
 ## Emitted when the active tool changes.
 signal tool_changed(tool: Tool)
 ## Emitted when the terrain used by the paint tool changes.
@@ -188,6 +192,9 @@ func primary_pressed(map_position: Vector2, select_mode: HexSelection.Mode = Hex
 		Tool.FILL:
 			end_stroke()
 			fill_at(hex)
+		Tool.ANNOTATE:
+			end_stroke()
+			request_annotation(hex)
 		Tool.PAINT, Tool.ERASE:
 			end_stroke()
 			if not can_edit_active_layer():
@@ -246,6 +253,43 @@ func end_stroke() -> void:
 	undo_stack.push_done(_stroke)
 	_stroke = null
 	_stroke_hexes.clear()
+
+
+# --- Annotations ----------------------------------------------------------------------------
+
+## Returns the layer whose annotation at [param hex] the Label tool edits: the topmost
+## visible, unlocked layer that has one there, else the active layer if it can be edited,
+## else -1.
+func annotation_layer_at(hex: Vector2i) -> int:
+	var layers: Array[MapLayer] = map.get_layers()
+	for i: int in range(layers.size() - 1, -1, -1):
+		var layer: MapLayer = layers[i]
+		if layer.visible and not layer.locked and layer.get_annotation(hex) != null:
+			return layer.id
+	return active_layer_id if can_edit_active_layer() else -1
+
+
+## Asks the UI to edit the annotation at [param hex] (see [signal annotation_requested]).
+## Returns false, emitting nothing, if the hex is off the map or no layer can take it.
+func request_annotation(hex: Vector2i) -> bool:
+	if not grid.contains(hex):
+		return false
+	var layer_id: int = annotation_layer_at(hex)
+	if layer_id < 0:
+		return false
+	annotation_requested.emit(layer_id, hex, map.get_annotation(layer_id, hex))
+	return true
+
+
+## Sets (or with null / an empty annotation removes) the annotation at [param hex] on
+## layer [param layer_id], as one undo step. Refused on hidden or locked layers.
+## Returns true if anything changed.
+func set_annotation(layer_id: int, hex: Vector2i, annotation: MapAnnotation) -> bool:
+	var layer: MapLayer = map.get_layer(layer_id)
+	if layer == null or not layer.visible or layer.locked:
+		return false
+	end_stroke()
+	return undo_stack.execute(SetAnnotationCommand.new(map, layer_id, hex, annotation))
 
 
 # --- Layers -------------------------------------------------------------------------------

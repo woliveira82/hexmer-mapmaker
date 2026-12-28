@@ -3,6 +3,7 @@ class_name MapLayer
 ## [MapCell] code per hex (see [method MapCell.encode]) indexed by even-r offset
 ## ([code]row * width + col[/code], as [method HexGrid.index_of] returns).
 ## Locking is editor policy: tools must check [member locked]; the layer itself does not.
+## A layer also holds its annotations ([MapAnnotation]), at most one per hex.
 
 ## Unique within its [MapData]; stable across renames and reordering.
 var id: int
@@ -14,6 +15,7 @@ var _width: int
 var _height: int
 var _codes := PackedInt32Array()
 var _count: int = 0
+var _annotations: Dictionary[Vector2i, MapAnnotation] = {}
 
 
 func _init(p_id: int, p_name: String, width: int, height: int) -> void:
@@ -56,6 +58,35 @@ func used_hexes() -> Array[Vector2i]:
 		if _codes[index] != MapCell.EMPTY:
 			result.append(_hex_at(index))
 	return result
+
+
+# --- Annotations ----------------------------------------------------------------------------
+
+## Returns the annotation at [param hex], or null.
+func get_annotation(hex: Vector2i) -> MapAnnotation:
+	return _annotations.get(hex)
+
+
+## Sets the annotation at [param hex]; null or an empty annotation removes it. Hexes off the
+## layer are ignored. Returns true if [param hex] is on the layer.
+func set_annotation(hex: Vector2i, annotation: MapAnnotation) -> bool:
+	if _index_of(hex) < 0:
+		return false
+	if annotation == null or annotation.is_empty():
+		_annotations.erase(hex)
+	else:
+		_annotations[hex] = annotation
+	return true
+
+
+## Returns the annotations by hex (a copy; the annotations themselves are immutable).
+func get_annotations() -> Dictionary[Vector2i, MapAnnotation]:
+	return _annotations.duplicate()
+
+
+## Returns the number of annotations.
+func annotation_count() -> int:
+	return _annotations.size()
 
 
 # --- Bulk access by grid index (for tools and renderers) ------------------------------------

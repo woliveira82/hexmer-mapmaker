@@ -5,7 +5,7 @@ class_name MapSerializer
 ## IDs are kept as-is (the renderer shows a placeholder for them).
 
 ## Current file format version. Files with a higher version are refused.
-const FORMAT_VERSION: int = 3
+const FORMAT_VERSION: int = 4
 ## Project file extension (without the dot).
 const FILE_EXTENSION: String = "hexmer"
 const APP_NAME: String = "Hexmer - Map Maker"
@@ -48,13 +48,16 @@ static func to_dict(map: MapData, editor_state: Dictionary = {}, project_dir: St
 	var file_indexes: Dictionary[int, int] = {}  # runtime terrain index -> file index
 	var layers: Array[Dictionary] = []
 	for layer: MapLayer in map.get_layers():
-		layers.append({
+		var entry: Dictionary = {
 			"id": layer.id,
 			"name": layer.name,
 			"visible": layer.visible,
 			"locked": layer.locked,
 			"rows": _encode_rows(layer, map.grid, terrain_ids, file_indexes),
-		})
+		}
+		if layer.annotation_count() > 0:
+			entry["annotations"] = _encode_annotations(layer)
+		layers.append(entry)
 	var sources: Array[String] = map.terrain_sources.duplicate()
 	var packs: Array[String] = []
 	for pack_path: String in map.sprite_packs:
@@ -261,6 +264,9 @@ static func _read_layers(
 		layer.visible = is_visible
 		layer.locked = is_locked
 		layer.set_all_codes(codes)
+		_read_annotations(entry, layer, map.grid, context, errors)
+		if not errors.is_empty():
+			return
 		map.insert_layer(layer)
 
 
@@ -357,6 +363,84 @@ static func _decode_rows(
 				context, row, grid.width])
 			return codes
 	return codes
+
+
+# --- Annotations ----------------------------------------------------------------------------
+
+## Returns the layer's annotations as JSON objects, sorted by row and column so the same map
+## always gives the same output.
+static func _encode_annotations(layer: MapLayer) -> Array[Dictionary]:
+	var annotations: Dictionary[Vector2i, MapAnnotation] = layer.get_annotations()
+	var hexes: Array[Vector2i] = annotations.keys()
+	hexes.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		var oa: Vector2i = HexCoordinates.axial_to_even_r(a)
+		var ob: Vector2i = HexCoordinates.axial_to_even_r(b)
+		return oa.y < ob.y or (oa.y == ob.y and oa.x < ob.x))
+	var result: Array[Dictionary] = []
+	for hex: Vector2i in hexes:
+		var annotation: MapAnnotation = annotations[hex]
+		result.append({
+			"q": hex.x,
+			"r": hex.y,
+			"text": annotation.text,
+			"marker": MapAnnotation.MARKER_NAMES[annotation.marker],
+			"color": "#" + annotation.color.to_html(true),
+			"size": annotation.size,
+		})
+	return result
+
+
+static func _read_annotations(
+		entry: Dictionary, layer: MapLayer, grid: HexGrid, context: String,
+		errors: PackedStringArray) -> void:
+	if not entry.has("annotations"):
+		return
+	var value: Variant = entry["annotations"]
+	if not value is Array:
+		errors.append("%s: \"annotations\" must be a list." % context)
+		return
+	var items: Array = value
+	for i: int in items.size():
+		var where: String = "%s, annotation %d" % [context, i + 1]
+		if not items[i] is Dictionary:
+			errors.append("%s must be an object." % where)
+			return
+		var item: Dictionary = items[i]
+		var q: Variant = _to_int(item.get("q"))
+		var r: Variant = _to_int(item.get("r"))
+		if q == null or r == null or not grid.contains(Vector2i(q, r)):
+			errors.append("%s: \"q\" and \"r\" must be the axial coordinates of a hex in the map." % where)
+			return
+		var hex := Vector2i(q, r)
+		var text: Variant = item.get("text", "")
+		if not text is String or (text as String).length() > MapAnnotation.MAX_TEXT_LENGTH:
+			errors.append("%s: \"text\" must be a string of at most %d characters." % [
+				where, MapAnnotation.MAX_TEXT_LENGTH])
+			return
+		var marker_name: Variant = item.get("marker", "none")
+		var marker: int = MapAnnotation.marker_from_name(marker_name) if marker_name is String else -1
+		if marker < 0:
+			errors.append("%s: \"marker\" must be one of %s." % [
+				where, ", ".join(PackedStringArray(MapAnnotation.MARKER_NAMES.values()))])
+			return
+		var color_text: Variant = item.get("color", "#" + MapAnnotation.DEFAULT_COLOR.to_html(true))
+		if not color_text is String or not Color.html_is_valid(color_text):
+			errors.append("%s: \"color\" must be an HTML colour such as \"#ffcc00\"." % where)
+			return
+		var size: Variant = item.get("size", MapAnnotation.DEFAULT_SIZE)
+		if not (size is float or size is int) or not is_finite(size) \
+				or size < MapAnnotation.MIN_SIZE or size > MapAnnotation.MAX_SIZE:
+			errors.append("%s: \"size\" must be a number from %s to %s." % [
+				where, MapAnnotation.MIN_SIZE, MapAnnotation.MAX_SIZE])
+			return
+		var annotation := MapAnnotation.new(text, marker as MapAnnotation.Marker, Color.html(color_text), size)
+		if annotation.is_empty():
+			errors.append("%s has no text and no marker." % where)
+			return
+		if layer.get_annotation(hex) != null:
+			errors.append("%s: hex (%d, %d) already has an annotation on this layer." % [where, q, r])
+			return
+		layer.set_annotation(hex, annotation)
 
 
 # --- Field helpers --------------------------------------------------------------------------

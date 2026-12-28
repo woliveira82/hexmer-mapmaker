@@ -1,7 +1,7 @@
 class_name MapDocument
 ## The open project: which [MapData] is being edited, the file it belongs to and whether it
 ## has unsaved changes. Any change the map reports (cells, whole layers, layer stack or
-## flags) marks it dirty; saving or opening marks it clean. Undoing back to the saved
+## flags, annotations) marks it dirty; saving or opening marks it clean. Undoing back to the saved
 ## state still counts as a change.
 
 ## Emitted when [member path] or [member is_dirty] changes.
@@ -21,10 +21,12 @@ func attach(p_map: MapData, p_path: String = "") -> void:
 		map.cells_changed.disconnect(_on_cells_changed)
 		map.layer_content_changed.disconnect(_on_layer_content_changed)
 		map.layers_changed.disconnect(mark_dirty)
+		map.annotations_changed.disconnect(_on_annotations_changed)
 	map = p_map
 	map.cells_changed.connect(_on_cells_changed)
 	map.layer_content_changed.connect(_on_layer_content_changed)
 	map.layers_changed.connect(mark_dirty)
+	map.annotations_changed.connect(_on_annotations_changed)
 	path = p_path
 	is_dirty = false
 	changed.emit()
@@ -64,4 +66,8 @@ func _on_cells_changed(_layer_id: int, _hexes: Array[Vector2i]) -> void:
 
 
 func _on_layer_content_changed(_layer_id: int) -> void:
+	mark_dirty()
+
+
+func _on_annotations_changed(_layer_id: int, _hex: Vector2i) -> void:
 	mark_dirty()

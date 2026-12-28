@@ -25,6 +25,7 @@ const TOOL_ACTIONS: Dictionary[EditorController.Tool, StringName] = {
 	EditorController.Tool.PAINT: &"tool_paint",
 	EditorController.Tool.ERASE: &"tool_erase",
 	EditorController.Tool.FILL: &"tool_fill",
+	EditorController.Tool.ANNOTATE: &"tool_annotate",
 }
 
 var _tool_buttons: Dictionary[EditorController.Tool, Button] = {}
@@ -48,6 +49,7 @@ func _ready() -> void:
 		EditorController.Tool.PAINT: %PaintButton,
 		EditorController.Tool.ERASE: %EraseButton,
 		EditorController.Tool.FILL: %FillButton,
+		EditorController.Tool.ANNOTATE: %LabelButton,
 	}
 	var group := ButtonGroup.new()
 	for tool: EditorController.Tool in _tool_buttons:
@@ -60,6 +62,7 @@ func _ready() -> void:
 		shortcut_text(ACTION_SELECTION_ADD), shortcut_text(ACTION_SELECTION_SUBTRACT), shortcut_text(ACTION_SELECTION_CLEAR),
 	]
 	%FillButton.tooltip_text += "\nFills the connected area of the same terrain on the active layer,\nwithin the selection if there is one."
+	%LabelButton.tooltip_text += "\nClick a hex to add or edit its label and marker\n(on the active layer, or the top layer that already has one there)."
 	_undo_button.pressed.connect(undo_requested.emit)
 	_redo_button.pressed.connect(redo_requested.emit)
 	_terrain_list.fixed_icon_size = ICON_SIZE

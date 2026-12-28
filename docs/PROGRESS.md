@@ -365,9 +365,39 @@
   - Fix: `ExportDialog` freed its sibling dialogs while the scene was being torn down (crash
     when freeing the main scene after awaiting frames).
 - [x] Step 2a manual check: paint objects on Settlements / Natural objects, export PNG.
-- [ ] Step 2b: labels and markers (annotations anchored to hexes).
+- [x] Step 2b-1: annotation data and file format 4, 338 tests green
+  - Design (defaults, not discussed): an annotation is a label and/or marker anchored to one
+    hex of a layer (at most one per hex per layer), so layer visibility, locking, delete/undo
+    and order apply to it. Sizes are relative to the hex size (labels scale with the map).
+  - `MapAnnotation` (`scripts/core/`): immutable text (trimmed, ≤ 200 chars), marker
+    (none / circle / square / diamond / triangle / star / cross), colour, size (0.25–4) plus
+    shared geometry (`text_height`, `marker_radius`, `text_center_offset`, `marker_polygon`).
+  - `MapLayer` stores annotations by hex; `MapData.get/set_annotation()` and the
+    `annotations_changed(layer_id, hex)` signal (marks the document dirty).
+  - `SetAnnotationCommand` (`scripts/tools/`): add / edit / delete one hex's annotation; undo
+    restores the old one.
+  - File format 4: optional `layers[].annotations` (axial `q`/`r`, `text`, `marker`, `color`,
+    `size`), validated on load; documented in `docs/FILE_FORMAT.md` ("Annotations").
+- [x] Step 2b-2: Label tool, dialog and on-screen rendering, 349 tests green
+  - `EditorController.Tool.ANNOTATE` (palette "Label" button, `tool_annotate`, T). Clicking a hex
+    emits `annotation_requested` for the topmost visible, unlocked layer that already has an
+    annotation there, else the active layer (nothing if it is hidden or locked).
+    `set_annotation()` applies an edit as one undo step.
+  - `AnnotationDialog` (`scripts/ui/`, in `main.tscn`): text (Enter confirms), marker, colour,
+    size %, Delete for existing ones. Clearing text and marker deletes. New labels reuse the
+    last marker / colour / size.
+  - `AnnotationRenderer` (`scripts/rendering/`): one node draws all annotations of visible
+    layers above the grid, culled to the view; markers are outlined polygons, text is outlined
+    and rasterised at screen resolution (sharp at any zoom); labels under 5 px are skipped.
+  - Palette tool buttons are now a 3-column grid (five tools).
+- [ ] Step 2b manual check: add / edit / delete labels and markers, undo, hide/lock the layer,
+  save and reopen.
+- [ ] Step 2b-3: annotations in PNG export (CPU text rendering for `MapImageRenderer`).
 
 ## Known issues
+- PNG export does not include annotations yet (Step 2b-3). Annotations can't be dragged to
+  another hex; delete and re-add instead. The Label tool on a hidden/locked active layer does
+  nothing (same hint as painting: the status bar flag).
 - Objects always draw above every terrain hex, whatever their layer order. Forests from the
   generator are still hex-filling terrain (not trees as objects).
 - The palette is a flat list in registry order; categories show only in tooltips.

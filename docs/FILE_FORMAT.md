@@ -9,6 +9,7 @@ Project files are UTF-8 JSON with the extension `.hexmer`. Written and read by
 | 1 | First version: map settings, metadata, terrain sources, terrain table, layers with run-length cell rows, editor state. |
 | 2 | Optional `generation` object: settings of the last procedural generation applied. Version 1 files still load (no generation settings). |
 | 3 | Optional `sprite_packs` list: external sprite pack folders the map uses. Older files still load (no packs). |
+| 4 | Optional `layers[].annotations` list: labels and markers anchored to hexes. Older files still load (no annotations). |
 
 Files with a higher `format_version` than the app supports are refused with an error
 (never partially loaded). When the format changes, bump `FORMAT_VERSION`, keep reading
@@ -17,7 +18,7 @@ older versions, and add a row above.
 ## Example
 ```json
 {
-	"format_version": 3,
+	"format_version": 4,
 	"app": "Hexmer - Map Maker",
 	"map": {
 		"width": 4,
@@ -36,7 +37,10 @@ older versions, and add a row above.
 			"name": "Base terrain",
 			"visible": true,
 			"locked": false,
-			"rows": ["2:1:0 1:0:0 1:2:2", "3:0:0 1:1:1"]
+			"rows": ["2:1:0 1:0:0 1:2:2", "3:0:0 1:1:1"],
+			"annotations": [
+				{ "q": 1, "r": 0, "text": "Old Mill", "marker": "star", "color": "#ffcc00ff", "size": 1.5 }
+			]
 		}
 	],
 	"generation": {
@@ -52,7 +56,7 @@ older versions, and add a row above.
 ## Fields
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `format_version` | integer | yes | File format version (currently 3). |
+| `format_version` | integer | yes | File format version (currently 4). |
 | `app` | string | no | Writer name; informational only. |
 | `map.width`, `map.height` | integer 1–4096 | yes | Map size in even-r offset columns × rows (width × height ≤ 16 777 216). |
 | `map.orientation` | `"pointy_top"` \| `"flat_top"` | yes | Hex orientation. |
@@ -68,6 +72,7 @@ older versions, and add a row above.
 | `layers[].visible` | bool | no (default true) | Layer shown. |
 | `layers[].locked` | bool | no (default false) | Layer locked against editing. |
 | `layers[].rows` | list of `height` strings | yes | Cell content, see below. |
+| `layers[].annotations` | list of objects | no (default `[]`) | Labels and markers on this layer, see below. Written only for layers that have some. |
 | `generation` | object | no (default `{}`) | Settings of the last procedural generation applied to the map, empty if it was never generated (see below). |
 | `editor` | object | no | Editor/camera preferences, kept as-is. The editor writes `"camera": {"position": [x, y], "zoom": z}` (map-space centre, 1.0 = 100 %) and restores it on open; missing or malformed values just fit the map. |
 
@@ -86,6 +91,23 @@ hex, one hex of terrain 2 variant 2.
 
 Even-r offset `(col, row)` converts to axial as `q = col - (row + (row & 1)) / 2` (integer division), `r = row`.
 Bounds are always even-r for now (flat-top maps included); see `docs/PROGRESS.md`.
+
+## Annotations
+Each annotation is a label and/or marker on one hex; a layer has at most one per hex.
+They belong to their layer: hidden layers hide them, locked layers can't edit them, and
+they are drawn above all terrain and objects (bottom layer first). Saved sorted by row, then
+column.
+
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `q`, `r` | integers | yes | Axial coordinates of a hex inside the map. |
+| `text` | string, ≤ 200 characters | no (default `""`) | Label text; surrounding spaces are trimmed. |
+| `marker` | `"none"` \| `"circle"` \| `"square"` \| `"diamond"` \| `"triangle"` \| `"star"` \| `"cross"` | no (default `"none"`) | Marker symbol at the hex centre; the label goes under it. |
+| `color` | HTML colour string (`#rrggbb` or `#rrggbbaa`) | no (default `"#ffffffff"`) | Colour of the text and the marker. |
+| `size` | number 0.25–4 | no (default 1) | Scale of text and marker. At 1 the text is 0.6 × `hex_size.y` tall and the marker radius 0.4 × the smaller hex size component. |
+
+An annotation with neither text nor a marker, two on the same hex of one layer, or a hex
+outside the map fail the load.
 
 ## Generation settings
 `generation` holds the generator settings (`GenerationSettings.to_dict()`): `seed` (a decimal
@@ -155,7 +177,7 @@ the sprites a terrain has wraps around when drawing; the saved value is not chan
 ## Errors
 Loading validates the whole file before building the map. Invalid JSON, a missing or
 newer `format_version`, wrong field types, out-of-range values, unknown terrain indexes,
-duplicate layer IDs, or rows whose runs don't add up to the width all fail the load with
+duplicate layer IDs, invalid annotations, or rows whose runs don't add up to the width all fail the load with
 a message naming the field (and layer/row). Nothing is partially loaded.
 
 Saving writes `<path>.tmp` and then renames it over the target, so a failed save does

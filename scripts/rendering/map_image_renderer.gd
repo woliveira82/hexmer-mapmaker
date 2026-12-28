@@ -7,7 +7,7 @@ extends RefCounted
 ##
 ## Sprites are mapped like the on-screen renderer: a TERRAIN texture spans the hex's
 ## 2·size bounding square and is clipped to the hexagon; OBJECT sprites are drawn whole
-## (scaled and offset) after all terrain. Per-hex rotation / mirroring follows
+## (scaled and offset) after all terrain; then the grid, then annotations ([AnnotationPainter]). Per-hex rotation / mirroring follows
 ## [method TerrainDefinition.placement_index]; each (cell, placement) stamp is built once.
 
 
@@ -23,6 +23,8 @@ class Settings:
 	var background: Color = Color(0.11, 0.12, 0.14)
 	## Empty border around the map, in output pixels.
 	var margin: int = 0
+	## Draw labels and markers on top.
+	var show_annotations: bool = true
 
 
 ## Largest output width or height.
@@ -124,6 +126,8 @@ func render(map: MapData, registry: TerrainRegistry, settings: Settings) -> Imag
 		var grid_stamp: Image = _solid_stamp(settings.grid_color, _grid_mask)
 		_each_hex(map, settings.scale, origin, func(_index: int, dst: Vector2i, _hex: Vector2i) -> void:
 			image.blend_rect(grid_stamp, Rect2i(Vector2i.ZERO, _box_size), dst))
+	if settings.show_annotations:
+		AnnotationPainter.new().paint(image, map, settings.scale, origin)
 	return image
 
 

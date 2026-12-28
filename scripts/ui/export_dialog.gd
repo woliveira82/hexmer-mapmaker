@@ -1,6 +1,6 @@
 class_name ExportDialog
 extends ConfirmationDialog
-## "Export PNG" options: scale, grid lines, background colour or transparency, with the
+## "Export PNG" options: scale, grid lines, labels and markers, background colour or transparency, with the
 ## resulting image size. "Export…" asks for a file name and renders the visible layers with
 ## [MapImageRenderer]. Reports the outcome through [signal export_finished].
 
@@ -19,6 +19,7 @@ var _registry: TerrainRegistry
 var _scale_spin: SpinBox
 var _hex_label: Label
 var _grid_check: CheckBox
+var _annotations_check: CheckBox
 var _transparent_check: CheckBox
 var _background_picker: ColorPickerButton
 var _size_label: Label
@@ -51,6 +52,11 @@ func _ready() -> void:
 	_grid_check = CheckBox.new()
 	_grid_check.text = "Draw grid lines"
 	_add_row(grid, "Grid", _grid_check)
+
+	_annotations_check = CheckBox.new()
+	_annotations_check.text = "Draw labels and markers"
+	_annotations_check.button_pressed = true
+	_add_row(grid, "Labels", _annotations_check)
 
 	_transparent_check = CheckBox.new()
 	_transparent_check.text = "Transparent"
@@ -109,14 +115,16 @@ func get_settings() -> MapImageRenderer.Settings:
 	var settings := MapImageRenderer.Settings.new()
 	settings.scale = _scale_spin.value / 100.0
 	settings.show_grid = _grid_check.button_pressed
+	settings.show_annotations = _annotations_check.button_pressed
 	settings.background = Color.TRANSPARENT if _transparent_check.button_pressed else _background_picker.color
 	return settings
 
 
 ## Sets the options (for callers and tests). [param percent] is the scale in percent.
-func set_options(percent: float, show_grid: bool, transparent: bool) -> void:
+func set_options(percent: float, show_grid: bool, transparent: bool, show_annotations: bool = true) -> void:
 	_scale_spin.value = percent
 	_grid_check.button_pressed = show_grid
+	_annotations_check.button_pressed = show_annotations
 	_transparent_check.button_pressed = transparent
 	_update_size()
 

@@ -29,6 +29,10 @@ const TEXT_HEIGHT_FACTOR: float = 0.6
 const MARKER_RADIUS_FACTOR: float = 0.4
 ## Gap between a marker and the label under it, as a fraction of the text height.
 const TEXT_GAP_FACTOR: float = 0.15
+## Outline around text and markers, on screen and in exported images.
+const OUTLINE_COLOR: Color = Color(0.0, 0.0, 0.0, 0.85)
+## Text outline width relative to the font size.
+const TEXT_OUTLINE_FACTOR: float = 0.18
 ## Segments used to approximate the circle marker.
 const CIRCLE_SEGMENTS: int = 24
 ## Inner radius of the star marker relative to its outer radius.

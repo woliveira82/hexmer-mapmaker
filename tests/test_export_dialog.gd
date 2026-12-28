@@ -93,3 +93,11 @@ func test_first_export_starts_in_the_maps_folder() -> void:
 	assert_eq(_dialog.get_file_dialog().current_dir.simplify_path(), OS.get_user_data_dir().simplify_path(),
 		"later exports start where the last one went")
 	_dialog.hide()
+
+
+func test_labels_option_controls_annotations() -> void:
+	_main.call("show_export_dialog")
+	assert_true(_dialog.get_settings().show_annotations, "on by default")
+	_dialog.set_options(100.0, false, false, false)
+	assert_false(_dialog.get_settings().show_annotations)
+	_dialog.hide()

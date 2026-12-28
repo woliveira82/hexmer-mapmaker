@@ -390,6 +390,10 @@
     layers above the grid, culled to the view; markers are outlined polygons, text is outlined
     and rasterised at screen resolution (sharp at any zoom); labels under 5 px are skipped.
   - Palette tool buttons are now a 3-column grid (five tools).
+- [x] Default folders, 352 tests green: untitled maps open / save in `maps/` (next to the
+  project; next to the executable in exported builds; created on demand, git-ignored except
+  `maps/.gdignore`, which stops Godot importing exported PNGs). Saved maps use their own
+  folder. The first PNG export of a session starts in `maps/`, later ones where the last went.
 - [ ] Step 2b manual check: add / edit / delete labels and markers, undo, hide/lock the layer,
   save and reopen.
 - [ ] Step 2b-3: annotations in PNG export (CPU text rendering for `MapImageRenderer`).

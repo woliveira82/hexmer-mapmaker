@@ -14,6 +14,9 @@ const FILE_FILTER: String = "*.%s ; Hexmer maps" % MapSerializer.FILE_EXTENSION
 const DIALOG_SIZE: Vector2i = Vector2i(720, 480)
 const MESSAGE_SIZE: Vector2i = Vector2i(420, 160)
 const DISCARD_ACTION: StringName = &"discard"
+## Folder (next to the project, or next to the executable in exported builds) where
+## untitled maps are saved and PNGs exported by default. Git-ignored.
+const MAPS_FOLDER: String = "maps"
 
 var document := MapDocument.new()
 ## Returns the editor state ([Dictionary]) saved alongside the map, e.g. the camera.
@@ -82,9 +85,10 @@ func save() -> void:
 ## Asks for a file name and saves there; then runs [param then] if given.
 func save_as(then: Callable = Callable()) -> void:
 	_after_save = then
+	var start: String = _start_dir()
+	if not start.is_empty():
+		_save_dialog.current_dir = start
 	_save_dialog.current_file = document.display_name().get_basename() + "." + MapSerializer.FILE_EXTENSION
-	if document.has_path():
-		_save_dialog.current_dir = document.path.get_base_dir()
 	_save_dialog.popup_centered(DIALOG_SIZE)
 
 
@@ -111,6 +115,20 @@ func open_path(path: String) -> bool:
 		return false
 	map_opened.emit(result, path)
 	return true
+
+
+## Returns the absolute path of the default maps folder ([constant MAPS_FOLDER]), creating
+## it if needed, or "" if it can't be created.
+static func maps_dir() -> String:
+	var base: String
+	if OS.has_feature("editor"):
+		base = ProjectSettings.globalize_path("res://")
+	else:
+		base = OS.get_executable_path().get_base_dir()
+	var path: String = base.path_join(MAPS_FOLDER).simplify_path()
+	if not DirAccess.dir_exists_absolute(path) and DirAccess.make_dir_recursive_absolute(path) != OK:
+		return ""
+	return path
 
 
 ## Shows the folder dialog for importing a sprite pack (emits [signal sprite_pack_folder_selected]).
@@ -165,9 +183,16 @@ func _make_file_dialog(mode: FileDialog.FileMode, title: String) -> FileDialog:
 
 
 func _show_open_dialog() -> void:
-	if document.has_path():
-		_open_dialog.current_dir = document.path.get_base_dir()
+	var start: String = _start_dir()
+	if not start.is_empty():
+		_open_dialog.current_dir = start
 	_open_dialog.popup_centered(DIALOG_SIZE)
+
+
+## Folder the Open / Save As dialogs start in: the map's own folder, or the maps folder for
+## an untitled map ("" leaves the dialog where it was).
+func _start_dir() -> String:
+	return document.path.get_base_dir() if document.has_path() else maps_dir()
 
 
 func _on_save_path_selected(path: String) -> void:

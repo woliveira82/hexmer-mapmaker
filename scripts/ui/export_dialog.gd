@@ -25,6 +25,7 @@ var _size_label: Label
 var _file_dialog: FileDialog
 var _busy_dialog: AcceptDialog
 var _has_custom_scale: bool = false
+var _has_export_dir: bool = false
 
 
 func _ready() -> void:
@@ -92,6 +93,12 @@ func open_for(map: MapData, registry: TerrainRegistry, file_name: String) -> voi
 	if not _has_custom_scale:
 		_scale_spin.set_value_no_signal(minf(100.0, floorf(MapImageRenderer.max_scale(map) * 100.0)))
 	_scale_spin.set_value_no_signal(clampf(_scale_spin.value, MIN_SCALE_PERCENT, _max_percent()))
+	if not _has_export_dir:
+		# The first export of a session starts in the maps folder; later ones where the last went.
+		var start: String = ProjectFiles.maps_dir()
+		if not start.is_empty():
+			_file_dialog.current_dir = start
+		_has_export_dir = true
 	_file_dialog.current_file = file_name
 	_update_size()
 	popup_centered()
@@ -112,6 +119,11 @@ func set_options(percent: float, show_grid: bool, transparent: bool) -> void:
 	_grid_check.button_pressed = show_grid
 	_transparent_check.button_pressed = transparent
 	_update_size()
+
+
+## Returns the file dialog that picks the PNG path (for tests).
+func get_file_dialog() -> FileDialog:
+	return _file_dialog
 
 
 ## Returns the image size the current options give.

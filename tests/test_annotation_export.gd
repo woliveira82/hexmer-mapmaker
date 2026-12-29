@@ -122,7 +122,8 @@ func test_tiny_labels_are_skipped() -> void:
 	var painter := AnnotationPainter.new()
 	var image := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
 	var annotation := MapAnnotation.new("tiny", MapAnnotation.Marker.NONE, ORANGE, MapAnnotation.MIN_SIZE)
-	assert_eq(painter.paint_text(image, annotation, map.layout, 0.1, Vector2(32, 32)), 0)
+	assert_eq(painter.add_text(annotation, map.layout, 0.1, Vector2(32, 32)), 0)
+	assert_true(painter.blend(image, func() -> bool: return false))
 	assert_eq(_opaque_bounds(image).size, Vector2i.ZERO)
 
 

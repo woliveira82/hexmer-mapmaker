@@ -200,3 +200,44 @@ func test_png_write_failure_is_reported() -> void:
 	var map := _map(2, 2)
 	var error: String = MapImageRenderer.new().export_png(map, _registry, _settings(), "user://no_such_dir/x/out.png")
 	assert_ne(error, "")
+
+
+# --- Background export ----------------------------------------------------------------------
+
+func test_thread_renders_the_prepared_copy() -> void:
+	var map := _map(8, 6)
+	var base: int = map.get_layers()[0].id
+	map.fill_layer(base, MapCell.new(&"blue"))
+	map.set_annotation(base, Vector2i(1, 1), MapAnnotation.new("Ab", MapAnnotation.Marker.STAR))
+	var settings := _settings(1.5)
+	var expected: Image = MapImageRenderer.new().render(map, _registry, settings)
+	var renderer := MapImageRenderer.new()
+	assert_true(renderer.prepare(map, _registry, settings))
+	assert_eq(renderer.progress(), 0.0)
+	map.fill_layer(base, MapCell.new(&"red"))
+	map.set_annotation(base, Vector2i(1, 1), null)
+	var thread := Thread.new()
+	thread.start(renderer.render_prepared)
+	var image: Image = thread.wait_to_finish()
+	assert_eq(image.get_data(), expected.get_data(), "later edits don't show")
+	assert_eq(renderer.progress(), 1.0)
+
+
+func test_cancelled_export_writes_nothing() -> void:
+	var map := _map(4, 4)
+	map.fill_layer(map.get_layers()[0].id, MapCell.new(&"red"))
+	var renderer := MapImageRenderer.new()
+	renderer.prepare(map, _registry, _settings())
+	renderer.cancel()
+	assert_eq(renderer.write_png(PNG_PATH), "")
+	assert_true(renderer.is_cancelled())
+	assert_false(FileAccess.file_exists(PNG_PATH))
+
+
+func test_cancel_after_the_file_is_written_has_no_effect() -> void:
+	var renderer := MapImageRenderer.new()
+	renderer.prepare(_map(2, 2), _registry, _settings())
+	assert_eq(renderer.write_png(PNG_PATH), "")
+	renderer.cancel()
+	assert_false(renderer.is_cancelled())
+	assert_true(FileAccess.file_exists(PNG_PATH))

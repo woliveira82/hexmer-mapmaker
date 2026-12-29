@@ -115,5 +115,10 @@ More documentation:
 
 ## License
 
-No license has been chosen for this project yet. GUT has its own license, in
-[addons/gut/LICENSE.md](addons/gut/LICENSE.md).
+[MIT](LICENSE) © 2026 Weiner Oliveira. You can use, change and share this project, including
+commercially, as long as you keep the copyright notice and license text with copies of it.
+
+Maps you make and export are yours: use them freely, including the built-in placeholder art
+that appears in them, without credit. Sprite packs you import keep their own licenses.
+
+GUT, the test library in `addons/gut/`, has [its own license](addons/gut/LICENSE.md).

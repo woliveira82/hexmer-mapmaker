@@ -244,3 +244,35 @@ func test_settings_round_trip_and_clamp() -> void:
 	assert_eq(copy.continent_count, GenerationSettings.MAX_CONTINENTS)
 	assert_eq(copy.moisture_bias, -1.0)
 	assert_eq(copy.smoothness, settings.smoothness, "wrong types ignored")
+
+
+# --- Background runs ------------------------------------------------------------------------
+
+func test_job_on_a_thread_matches_generate() -> void:
+	var settings := GenerationSettings.new()
+	settings.map_seed = 31
+	var grid := HexGrid.new(50, 40)
+	var expected: GenerationResult = MapGenerator.generate(grid, settings, _biomes, _terrains)
+	var job := MapGenerator.Job.new(grid, settings, _biomes, _terrains)
+	var progress := JobProgress.new()
+	settings.map_seed = 32
+	var thread := Thread.new()
+	thread.start(job.run.bind(progress, 0.0, 0.5))
+	var result: GenerationResult = thread.wait_to_finish()
+	assert_eq(result.base, expected.base, "later settings changes don't matter")
+	assert_eq(result.details, expected.details)
+	assert_eq(result.objects, expected.objects)
+	assert_eq(progress.ratio(), 0.5)
+
+
+func test_job_does_not_add_terrain_indexes_while_running() -> void:
+	var job := MapGenerator.Job.new(HexGrid.new(50, 40), GenerationSettings.new(), _biomes, _terrains)
+	var count: int = MapCell.terrain_index_count()
+	job.run()
+	assert_eq(MapCell.terrain_index_count(), count, "all interned up front: MapCell is not thread-safe")
+
+
+func test_cancelled_job_returns_null() -> void:
+	var progress := JobProgress.new()
+	progress.cancel()
+	assert_null(MapGenerator.Job.new(HexGrid.new(5, 5), GenerationSettings.new(), _biomes, _terrains).run(progress))

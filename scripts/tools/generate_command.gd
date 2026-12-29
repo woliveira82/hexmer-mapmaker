@@ -11,6 +11,10 @@ extends EditCommand
 ## fill and everything else, on every target layer, is kept. Variants are ignored when
 ## comparing, so a changed sprite count doesn't turn every hex into an "edit".
 ## Locked target layers are left unchanged and listed in [member skipped_layers].
+##
+## [method create] builds a command in one call. To build it on a [Thread], call
+## [method plan] on the main thread (it copies the target layers) and [method build] on the
+## thread.
 
 enum Mode { REPLACE, KEEP_EDITS }
 enum Target { BASE, DETAILS, OBJECTS }
@@ -29,6 +33,9 @@ var skipped_layers: Array[String] = []
 ## Number of hexes kept as manual edits (KEEP_EDITS only).
 var kept_hexes: int = 0
 
+var _mode: Mode
+## Copies of the layers to write, taken by [method plan] and used up by [method build].
+var _targets: Array[TargetLayer] = []
 var _cell_commands: Array[SetCellsCommand] = []
 ## Layer ID → its codes after the command, for the target layers it writes.
 var _layer_after: Dictionary[int, PackedInt32Array] = {}
@@ -36,6 +43,14 @@ var _before_generation: Dictionary
 var _after_generation: Dictionary
 var _before_seed: int
 var _after_seed: int
+
+
+## A target layer's content when the command was planned.
+class TargetLayer:
+	extends RefCounted
+	var target: Target
+	var layer_id: int
+	var codes: PackedInt32Array
 
 
 func _init(p_map: MapData) -> void:
@@ -49,28 +64,46 @@ static func create(
 	p_map: MapData, result: GenerationResult, settings: GenerationSettings, mode: Mode,
 	previous: GenerationResult = null
 ) -> GenerateCommand:
-	assert(result.width == p_map.grid.width and result.height == p_map.grid.height, "result must match the map")
+	var command: GenerateCommand = plan(p_map, settings, mode)
+	command.build(result, previous)
+	return command
+
+
+## First half of [method create]: records the settings and copies the layers to write. Main
+## thread only. The command is not usable until [method build] has run.
+static func plan(p_map: MapData, settings: GenerationSettings, mode: Mode) -> GenerateCommand:
 	var command := GenerateCommand.new(p_map)
+	command._mode = mode
 	command._before_generation = p_map.generation.duplicate(true)
 	command._after_generation = settings.to_dict()
 	command._before_seed = p_map.map_seed
 	command._after_seed = settings.map_seed
-	if previous != null and (previous.width != result.width or previous.height != result.height):
-		previous = null
 	var layer_ids: Dictionary[Target, int] = target_layers(p_map)
-	var generated: Dictionary[Target, PackedInt32Array] = {
-		Target.BASE: result.base, Target.DETAILS: result.details, Target.OBJECTS: result.objects,
-	}
 	for target: Target in TARGET_LAYER_NAMES:
 		var layer: MapLayer = p_map.get_layer(layer_ids[target])
 		if layer == null or layer.locked:
 			command.skipped_layers.append(TARGET_LAYER_NAMES[target] if layer == null else layer.name)
 			continue
-		var baseline := PackedInt32Array()
-		if mode == Mode.KEEP_EDITS:
-			baseline = _baseline(layer, target, previous)
-		command._add_layer_changes(layer, generated[target], baseline)
+		var planned := TargetLayer.new()
+		planned.target = target
+		planned.layer_id = layer.id
+		planned.codes = layer.get_codes()
+		command._targets.append(planned)
 	return command
+
+
+## Second half of [method create]: works out the changes from the copies made by
+## [method plan]. Doesn't read the map, so it may run on any thread. Call it once.
+func build(result: GenerationResult, previous: GenerationResult = null) -> void:
+	if previous != null and (previous.width != result.width or previous.height != result.height):
+		previous = null
+	for planned: TargetLayer in _targets:
+		assert(planned.codes.size() == result.cell_count(), "result must match the map")
+		var baseline := PackedInt32Array()
+		if _mode == Mode.KEEP_EDITS:
+			baseline = _baseline(planned, previous)
+		_add_layer_changes(planned, _codes_for(result, planned.target), baseline)
+	_targets.clear()
 
 
 ## Returns the layer ID for each [enum Target] (-1 when there is no such layer).
@@ -134,6 +167,12 @@ func codes_after(layer_id: int) -> PackedInt32Array:
 	return layer.get_codes() if layer != null else PackedInt32Array()
 
 
+## Returns true if the command writes layer [param layer_id], so that [method codes_after]
+## doesn't need to read the map.
+func writes_layer(layer_id: int) -> bool:
+	return _layer_after.has(layer_id)
+
+
 ## Returns the number of hexes changed, over all layers.
 func hex_count() -> int:
 	var total: int = 0
@@ -142,22 +181,27 @@ func hex_count() -> int:
 	return total
 
 
-## What the previous generation left on [param layer] (codes by grid index): the previous
-## result, or for a never-generated map the base layer's most common content and nothing
-## on the other layers.
-static func _baseline(layer: MapLayer, target: Target, previous: GenerationResult) -> PackedInt32Array:
+## Returns the part of [param result] that belongs to [param target].
+static func _codes_for(result: GenerationResult, target: Target) -> PackedInt32Array:
+	match target:
+		Target.BASE:
+			return result.base
+		Target.DETAILS:
+			return result.details
+		_:
+			return result.objects
+
+
+## What the previous generation left on [param planned]'s layer (codes by grid index): the
+## previous result, or for a never-generated map the base layer's most common content and
+## nothing on the other layers.
+static func _baseline(planned: TargetLayer, previous: GenerationResult) -> PackedInt32Array:
 	if previous != null:
-		match target:
-			Target.BASE:
-				return previous.base
-			Target.DETAILS:
-				return previous.details
-			_:
-				return previous.objects
+		return _codes_for(previous, planned.target)
 	var baseline := PackedInt32Array()
-	baseline.resize(layer.get_codes().size())  # zero-filled: empty
-	if target == Target.BASE:
-		baseline.fill(_most_common_terrain(layer.get_codes()))
+	baseline.resize(planned.codes.size())  # zero-filled: empty
+	if planned.target == Target.BASE:
+		baseline.fill(_most_common_terrain(planned.codes))
 	return baseline
 
 
@@ -176,10 +220,10 @@ static func _most_common_terrain(codes: PackedInt32Array) -> int:
 	return best << MapCell.VARIANT_BITS
 
 
-## Records the hexes of [param layer] that change to [param generated]. With a
+## Records the hexes of [param planned]'s layer that change to [param generated]. With a
 ## [param baseline] (KEEP_EDITS), hexes whose terrain differs from it are kept.
-func _add_layer_changes(layer: MapLayer, generated: PackedInt32Array, baseline: PackedInt32Array) -> void:
-	var current: PackedInt32Array = layer.get_codes()
+func _add_layer_changes(planned: TargetLayer, generated: PackedInt32Array, baseline: PackedInt32Array) -> void:
+	var current: PackedInt32Array = planned.codes
 	var keep_edits: bool = not baseline.is_empty()
 	var indices := PackedInt32Array()
 	var before := PackedInt32Array()
@@ -193,7 +237,7 @@ func _add_layer_changes(layer: MapLayer, generated: PackedInt32Array, baseline: 
 			indices.append(i)
 			before.append(code)
 			after.append(generated[i])
-			current[i] = generated[i]  # current is a copy: it becomes the layer after do()
-	_layer_after[layer.id] = current
+			current[i] = generated[i]  # plan()'s copy: it becomes the layer after do()
+	_layer_after[planned.layer_id] = current
 	if not indices.is_empty():
-		_cell_commands.append(SetCellsCommand.from_codes(map, layer.id, get_description(), indices, before, after))
+		_cell_commands.append(SetCellsCommand.from_codes(map, planned.layer_id, get_description(), indices, before, after))

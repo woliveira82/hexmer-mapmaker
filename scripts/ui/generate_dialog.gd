@@ -4,8 +4,9 @@ extends ConfirmationDialog
 ## preview of exactly what Apply will write (one pixel per hex, terrain colours). Apply is
 ## enabled once the preview matches the settings; it emits [signal apply_requested] with a
 ## [GenerateCommand] for the caller to run as one undo step. Small maps preview
-## automatically as settings change; large ones use the Preview button. Generation runs on
-## the main thread.
+## automatically as settings change; large ones use the Preview button, which turns into Stop
+## while generating. The work runs on a worker thread ([GenerationJob]), one at a time:
+## changing a setting or closing the dialog cancels it.
 
 ## Emitted when the user applies the previewed generation.
 signal apply_requested(command: GenerateCommand)
@@ -49,7 +50,15 @@ var _size_label: Label
 var _preview_rect: TextureRect
 var _summary_label: Label
 var _preview_button: Button
+var _progress_bar: ProgressBar
 var _auto_timer: Timer
+
+var _thread: Thread
+var _job: GenerationJob
+## Start again with the current settings when the running (cancelled) job has stopped.
+var _restart: bool = false
+## The dialog was reopened: the running job's results must not be reused.
+var _is_job_stale: bool = false
 
 ## Last generated result and the settings it was made with.
 var _result: GenerationResult
@@ -120,6 +129,11 @@ func _ready() -> void:
 	_summary_label.custom_minimum_size = Vector2(PREVIEW_SIZE.x, 0)
 	_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	preview_column.add_child(_summary_label)
+	_progress_bar = ProgressBar.new()
+	_progress_bar.max_value = 1.0
+	_progress_bar.step = 0.0
+	_progress_bar.visible = false
+	preview_column.add_child(_progress_bar)
 
 	_preview_button = add_button("Preview", false, "preview")
 	_preview_button.tooltip_text = "Generate the map with these settings and show it here."
@@ -130,6 +144,8 @@ func _ready() -> void:
 	_auto_timer.timeout.connect(update_preview)
 	add_child(_auto_timer)
 	confirmed.connect(_on_confirmed)
+	visibility_changed.connect(_on_visibility_changed)
+	set_process(false)
 	set_settings(GenerationSettings.new())
 	randomize_seed()
 
@@ -140,6 +156,9 @@ func open_for(map: MapData, terrains: TerrainRegistry, biomes: BiomeRegistry) ->
 	if map != _map or map.generation != _previous_key:
 		_has_previous = false
 		_previous = null
+	if is_generating():
+		_job.progress.cancel()
+		_is_job_stale = true
 	_map = map
 	_terrains = terrains
 	_biomes = biomes
@@ -195,23 +214,38 @@ func set_apply_mode(mode: GenerateCommand.Mode) -> void:
 	_on_mode_changed()
 
 
-## Generates (if the settings changed since the last preview) and shows the preview.
-## Returns false if the settings are invalid or there is no map.
+## Starts generating (if the settings changed since the last preview) and previewing in the
+## background; [method get_command] is set when it is done. A preview already running is
+## cancelled and replaced. Returns false if the settings are invalid or there is no map.
 func update_preview() -> bool:
 	_auto_timer.stop()
 	var settings: GenerationSettings = get_settings()
 	if settings == null or _map == null:
 		return false
-	if _result == null or settings.to_dict() != _result_settings:
-		_result = MapGenerator.generate(_map.grid, settings, _biomes, _terrains)
-		_result_settings = settings.to_dict()
-	var previous: GenerationResult = null
-	if get_apply_mode() == GenerateCommand.Mode.KEEP_EDITS:
-		previous = _previous_result()
-	_command = GenerateCommand.create(_map, _result, settings, get_apply_mode(), previous)
-	_show_preview()
+	_command = null
+	_summary_label.text = "Generating…"
+	_summary_label.remove_theme_color_override("font_color")
+	if is_generating():
+		_job.progress.cancel()
+		_restart = true
+	else:
+		_start_job(settings)
 	_update_buttons()
 	return true
+
+
+## Returns true while a preview is being generated in the background.
+func is_generating() -> bool:
+	return _thread != null
+
+
+## Cancels the preview being generated, if any.
+func stop_preview() -> void:
+	_restart = false
+	if is_generating():
+		_job.progress.cancel()
+		_summary_label.text = "Preview stopped."
+	_update_buttons()
 
 
 ## Returns the command Apply would run, or null if the preview is out of date.
@@ -249,20 +283,60 @@ func _add_row(grid: GridContainer, label_text: String, control: Control) -> void
 	grid.add_child(control)
 
 
-func _previous_result() -> GenerationResult:
-	if not _has_previous:
-		_previous = GenerateCommand.previous_result(_map, _biomes, _terrains)
+func _start_job(settings: GenerationSettings) -> void:
+	var keep_edits: bool = get_apply_mode() == GenerateCommand.Mode.KEEP_EDITS
+	var reusable: GenerationResult = _result if settings.to_dict() == _result_settings else null
+	_job = GenerationJob.new(
+		_map, settings, get_apply_mode(), _biomes, _terrains, reusable,
+		_previous if keep_edits and _has_previous else null,
+		keep_edits and not _has_previous and not _map.generation.is_empty())
+	_is_job_stale = false
+	_thread = Thread.new()
+	var error: Error = _thread.start(_job.run)
+	if error != OK:
+		_thread = null
+		_job = null
+		_summary_label.text = "Could not start generating: %s" % error_string(error)
+		_summary_label.add_theme_color_override("font_color", ERROR_COLOR)
+		return
+	set_process(true)
+
+
+func _process(_delta: float) -> void:
+	if not is_generating():
+		return
+	if _thread.is_alive():
+		_progress_bar.value = _job.progress.ratio()
+		return
+	_thread.wait_to_finish()
+	_thread = null
+	set_process(false)
+	var job: GenerationJob = _job
+	_job = null
+	if not _is_job_stale:
+		_keep_results(job)
+	if _restart:
+		_restart = false
+		update_preview()
+		return
+	if job.command != null and not job.progress.is_cancelled():
+		_command = job.command
+		_show_preview(job.image)
+	_update_buttons()
+
+
+## Remembers what [param job] generated, for later previews (even if it was then cancelled).
+func _keep_results(job: GenerationJob) -> void:
+	if job.result != null:
+		_result = job.result
+		_result_settings = job.settings
+	if job.previous != null:
+		_previous = job.previous
 		_previous_key = _map.generation.duplicate(true)
 		_has_previous = true
-	return _previous
 
 
-func _show_preview() -> void:
-	var layers: Array[PackedInt32Array] = []
-	for layer: MapLayer in _map.get_layers():
-		if layer.visible:
-			layers.append(_command.codes_after(layer.id))
-	var image: Image = GenerationPreview.render(_map.grid.width, _map.grid.height, layers, _terrains)
+func _show_preview(image: Image) -> void:
 	var map_size: Vector2 = _map.layout.offset_rect_bounds(Rect2i(0, 0, _map.grid.width, _map.grid.height)).size
 	var fit: float = minf(PREVIEW_SIZE.x / map_size.x, PREVIEW_SIZE.y / map_size.y)
 	image.resize(maxi(roundi(map_size.x * fit), 1), maxi(roundi(map_size.y * fit), 1), Image.INTERPOLATE_NEAREST)
@@ -284,6 +358,9 @@ func _show_preview() -> void:
 
 func _on_settings_changed() -> void:
 	_command = null
+	_restart = false
+	if is_generating():
+		_job.progress.cancel()
 	var valid: bool = get_settings() != null
 	if not valid:
 		_summary_label.text = "The seed must be a whole number."
@@ -297,27 +374,52 @@ func _on_settings_changed() -> void:
 
 
 func _on_mode_changed() -> void:
-	if _result != null and _command != null:
-		update_preview()  # same result, only the command changes
+	if _command != null or _is_working():
+		update_preview()  # a finished result is reused: only the command changes
 	else:
 		_on_settings_changed()
+
+
+## True while the preview that will be shown is being generated (not just winding down).
+func _is_working() -> bool:
+	return is_generating() and (_restart or not _job.progress.is_cancelled())
 
 
 func _update_buttons() -> void:
 	get_ok_button().disabled = _command == null
 	_preview_button.disabled = _map == null or get_settings() == null
+	# Small maps take a moment only: no flickering bar and Stop button.
+	var show_progress: bool = _is_working() and _map.grid.cell_count() > AUTO_PREVIEW_MAX_HEXES
+	if show_progress and not _progress_bar.visible:
+		_progress_bar.value = 0.0
+	_progress_bar.visible = show_progress
+	_preview_button.text = "Stop" if show_progress else "Preview"
 
 
 func _on_custom_action(action: StringName) -> void:
 	if action != &"preview":
 		return
-	# Let "Generating…" draw before the (blocking) generation starts.
-	_summary_label.text = "Generating…"
-	_summary_label.remove_theme_color_override("font_color")
-	await get_tree().process_frame
-	await get_tree().process_frame
-	update_preview()
+	if _is_working():
+		stop_preview()
+	else:
+		update_preview()
+
+
+func _on_visibility_changed() -> void:
+	if not visible:
+		_auto_timer.stop()
+		_restart = false
+		if is_generating():
+			_job.progress.cancel()
 
 
 func _on_confirmed() -> void:
 	apply()
+
+
+func _exit_tree() -> void:
+	# A thread must be joined before it is freed.
+	if is_generating():
+		_job.progress.cancel()
+		_thread.wait_to_finish()
+		_thread = null

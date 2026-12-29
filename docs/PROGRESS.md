@@ -438,6 +438,22 @@
     ≈ 2.5 s for 60 megapixels).
 - [ ] Step 3b manual check (Windows): export a large map, watch the bar, cancel, export over an
   existing file.
+- [x] Step 3c: map generation on a worker thread, 376 tests green
+  - `GenerationJob` (`scripts/ui/`): one preview (terrain, `GenerateCommand`, preview image).
+    Created on the main thread, where it copies layer codes and settings; `run()` uses only
+    those copies. `JobProgress` (`scripts/core/`): mutex-guarded progress and cancel flag.
+  - `MapGenerator.Job` looks up every terrain code and variant count up front, because
+    `MapCell`'s static tables are not thread-safe. `GenerateCommand.create()` is now
+    `plan()` (main thread) + `build()` (any thread); `GenerationPreview` got
+    `terrain_colors()` + `render_with_colors()` for the same reason.
+  - Generate dialog: maps over 100 000 hexes show a progress bar, and Preview turns into Stop.
+    Changing a setting or closing the dialog cancels; changing Keep / Replace restarts.
+  - Results are unchanged (same maps, commands and previews for 12 size / seed combinations).
+    Measured on WSLg at 1000 × 1000: main thread blocked ≈ 20 ms at the start, worst frame
+    28 ms; preview ≈ 6 s, ≈ 10 s when Keep manual edits regenerates the previous generation.
+    Cancelling takes effect between generator passes (≈ 1 s at that size).
+- [ ] Step 3c manual check (Windows): preview a large map, Stop, change settings while it runs,
+  close the dialog while it runs, apply.
 
 ## Known issues
 - Annotations can't be dragged to
@@ -450,8 +466,8 @@
   maps that don't list them; a pack loaded only by an opened map stays loaded for the session
   (remove it in Sprite Packs… to unload it). Pack subfolders are not read. The palette is a flat
   list (categories only in tooltips).
-- Generation runs on the main thread: previews of large maps freeze the window for a few
-  seconds (1000 × 600 ≈ 3.5 s). Could move to a thread (the generator has no scene access).
+- Closing the app while a large map is generating can wait up to about a second for the
+  running generator pass.
 - The generation preview ignores the even-r half-hex row shift and draws hexes as square
   pixels stretched to the map's aspect ratio.
 - "Keep edits" relies on regenerating the previous generation: after a generator change in a

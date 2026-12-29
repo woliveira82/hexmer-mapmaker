@@ -9,6 +9,9 @@ class_name MapGenerator
 ## Noise is sampled in "map-width units" (x from 0 to 1 across the map), so continents keep
 ## their shape when the map size changes; small-scale detail (terrain patches, forests) is
 ## sampled per hex instead.
+##
+## [method generate] does it all in one call. To generate on a [Thread], create a [Job] on the
+## main thread (it looks up everything shared there) and call [method Job.run] on the thread.
 
 const OCEAN: StringName = &"ocean"
 const SHALLOW_WATER: StringName = &"water"
@@ -39,17 +42,20 @@ const FOREST_HEXES: float = 9.0
 static func generate(
 		grid: HexGrid, settings: GenerationSettings, biomes: BiomeRegistry,
 		terrains: TerrainRegistry) -> GenerationResult:
-	var job := _Job.new(grid, settings, biomes, terrains)
-	job.run()
-	return job.result
+	return Job.new(grid, settings, biomes, terrains).run()
 
 
-## One generation run: holds the shared state of the passes.
-class _Job:
+## One generation run: holds the shared state of the passes. Create it on the main thread;
+## [method run] may then be called once, on any thread.
+class Job:
+	extends RefCounted
 	var grid: HexGrid
 	var settings: GenerationSettings
 	var biomes: BiomeRegistry
-	var terrains: TerrainRegistry
+	## Storage code (variant 0) of every terrain the passes can place, and the number of
+	## sprite variants per code. Looked up in advance: [MapCell]'s tables are not thread-safe.
+	var terrain_codes: Dictionary[StringName, int] = {}
+	var variant_counts: Dictionary[int, int] = {}
 	var rng := RandomNumberGenerator.new()
 	var result: GenerationResult
 	var count: int
@@ -61,25 +67,36 @@ class _Job:
 	func _init(
 			p_grid: HexGrid, p_settings: GenerationSettings, p_biomes: BiomeRegistry,
 			p_terrains: TerrainRegistry) -> void:
-		grid = p_grid
+		grid = HexGrid.new(p_grid.width, p_grid.height)
 		settings = p_settings.duplicate()
 		settings.clamp_values()
 		biomes = p_biomes
-		terrains = p_terrains
+		biomes.lookup_index(0.0, 0.0)  # builds the registry's lookup table now
+		for id: StringName in [OCEAN, SHALLOW_WATER, MOUNTAINS, HILLS, RIVER]:
+			_register_terrain(id, p_terrains)
+		for biome: BiomeDefinition in biomes.biomes():
+			for id: StringName in biome.terrains:
+				_register_terrain(id, p_terrains)
+			_register_terrain(biome.forest_terrain, p_terrains)
 		rng.seed = settings.map_seed
 		count = grid.cell_count()
-		result = GenerationResult.new(grid.width, grid.height)
 
-	func run() -> void:
-		_compute_positions()
-		_generate_elevation()
-		_classify_water()
-		_generate_climate()
-		_assign_biomes()
-		_raise_mountains()
-		_carve_rivers_and_lakes()
-		_plant_forests()
-		_apply_variants()
+	## Runs every pass and returns the result, or null if [param progress] was cancelled
+	## (checked between passes). Reports ratios from [param from] to [param to].
+	func run(progress: JobProgress = null, from: float = 0.0, to: float = 1.0) -> GenerationResult:
+		result = GenerationResult.new(grid.width, grid.height)
+		var passes: Array[Callable] = [
+			_compute_positions, _generate_elevation, _classify_water, _generate_climate,
+			_assign_biomes, _raise_mountains, _carve_rivers_and_lakes, _plant_forests,
+			_apply_variants,
+		]
+		for i: int in passes.size():
+			if progress != null and not progress.report(lerpf(from, to, float(i) / passes.size())):
+				return null
+			passes[i].call()
+		if progress != null and not progress.report(to):
+			return null
+		return result
 
 	# --- Passes -------------------------------------------------------------------------
 
@@ -360,16 +377,11 @@ class _Job:
 		result.objects = _with_variants(result.objects)
 
 	func _with_variants(codes: PackedInt32Array) -> PackedInt32Array:
-		var counts: Dictionary[int, int] = {}
 		for i: int in count:
 			var code: int = codes[i]
 			if code == MapCell.EMPTY:
 				continue
-			var variants: int = counts.get(code, 0)
-			if variants == 0:
-				var definition: TerrainDefinition = terrains.get_definition(MapCell.decode(code).terrain_id)
-				variants = maxi(1, definition.variants.size()) if definition != null else 1
-				counts[code] = variants
+			var variants: int = variant_counts[code]
 			if variants > 1:
 				codes[i] = code | rng.randi_range(0, variants - 1)
 		return codes
@@ -386,9 +398,18 @@ class _Job:
 		noise.frequency = frequency
 		return noise
 
+	## Looks up the code and variant count of terrain [param id] (ignored if empty).
+	func _register_terrain(id: StringName, terrains: TerrainRegistry) -> void:
+		if id.is_empty() or terrain_codes.has(id):
+			return
+		var code: int = MapCell.encode(MapCell.new(id))
+		var definition: TerrainDefinition = terrains.get_definition(id)
+		terrain_codes[id] = code
+		variant_counts[code] = maxi(1, definition.variants.size()) if definition != null else 1
+
 	## Returns the storage code (variant 0) of terrain [param id].
 	func _code(id: StringName) -> int:
-		return MapCell.encode(MapCell.new(id))
+		return terrain_codes[id]
 
 	## Returns the in-map neighbours of grid index [param index].
 	func _neighbors(index: int) -> PackedInt32Array:

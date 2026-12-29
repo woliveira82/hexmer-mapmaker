@@ -2,10 +2,13 @@ class_name ExportDialog
 extends ConfirmationDialog
 ## "Export PNG" options: scale, grid lines, labels and markers, background colour or transparency, with the
 ## resulting image size. "Export…" asks for a file name and renders the visible layers with
-## [MapImageRenderer]. Reports the outcome through [signal export_finished].
+## [MapImageRenderer] on a worker thread, behind a [ProgressDialog] with a Cancel button.
+## Reports the outcome through [signal export_finished] or [signal export_cancelled].
 
 ## Emitted after an export attempt: [param error] is empty on success.
 signal export_finished(path: String, size: Vector2i, error: String)
+## Emitted instead of [signal export_finished] when the user cancelled; no file was written.
+signal export_cancelled
 
 const MIN_SCALE_PERCENT: float = 1.0
 const MAX_SCALE_PERCENT: float = 800.0
@@ -24,7 +27,11 @@ var _transparent_check: CheckBox
 var _background_picker: ColorPickerButton
 var _size_label: Label
 var _file_dialog: FileDialog
-var _busy_dialog: AcceptDialog
+var _progress_dialog: ProgressDialog
+var _thread: Thread
+var _renderer: MapImageRenderer
+var _export_path: String
+var _export_size: Vector2i
 var _has_custom_scale: bool = false
 var _has_export_dir: bool = false
 
@@ -77,18 +84,17 @@ func _ready() -> void:
 	_file_dialog.title = "Export PNG"
 	_file_dialog.filters = PackedStringArray([FILE_FILTER])
 	_file_dialog.use_native_dialog = true
-	_file_dialog.file_selected.connect(_on_file_selected)
+	_file_dialog.file_selected.connect(export_to)
 
-	_busy_dialog = AcceptDialog.new()
-	_busy_dialog.title = "Export PNG"
-	_busy_dialog.dialog_text = "Exporting…"
-	_busy_dialog.get_ok_button().visible = false
+	_progress_dialog = ProgressDialog.new()
+	_progress_dialog.cancel_requested.connect(cancel_export)
 	# Siblings, not children: they open after this dialog has closed. Deferred because the
 	# parent is still adding its children.
-	for dialog: Window in [_file_dialog, _busy_dialog]:
+	for dialog: Window in [_file_dialog, _progress_dialog]:
 		get_parent().add_child.call_deferred(dialog)
 
 	confirmed.connect(_ask_for_file)
+	set_process(false)
 
 
 ## Shows the options for [param map]. [param file_name] is the suggested PNG name. The
@@ -139,16 +145,63 @@ func get_output_size() -> Vector2i:
 	return MapImageRenderer.output_size(_map, get_settings()) if _map != null else Vector2i.ZERO
 
 
-## Renders and writes the PNG to [param path] (adding ".png" if missing), then emits
-## [signal export_finished]. Closes the options first. Returns "" or an error message.
-func export_to(path: String) -> String:
+## Closes the options and starts writing the PNG to [param path] (adding ".png" if missing)
+## in the background; ends with [signal export_finished] or [signal export_cancelled].
+## Ignored while an export is running.
+func export_to(path: String) -> void:
+	if is_exporting():
+		return
 	hide()
-	if path.get_extension().to_lower() != "png":
-		path += ".png"
+	_export_path = path if path.get_extension().to_lower() == "png" else path + ".png"
 	var settings: MapImageRenderer.Settings = get_settings()
-	var error: String = MapImageRenderer.new().export_png(_map, _registry, settings, path)
-	export_finished.emit(path, MapImageRenderer.output_size(_map, settings), error)
-	return error
+	_export_size = MapImageRenderer.output_size(_map, settings)
+	_renderer = MapImageRenderer.new()
+	if not _renderer.prepare(_map, _registry, settings):
+		export_finished.emit(_export_path, _export_size, _renderer.last_error)
+		return
+	_thread = Thread.new()
+	var error: Error = _thread.start(_renderer.write_png.bind(_export_path))
+	if error != OK:
+		_thread = null
+		export_finished.emit(_export_path, _export_size, "Could not start the export: %s" % error_string(error))
+		return
+	_progress_dialog.open("Export PNG", "Exporting…")
+	set_process(true)
+
+
+## Returns true while an export runs in the background.
+func is_exporting() -> bool:
+	return _thread != null
+
+
+## Asks the running export to stop; [signal export_cancelled] follows when it has.
+func cancel_export() -> void:
+	if is_exporting():
+		_renderer.cancel()
+
+
+## Returns the progress window (for tests).
+func get_progress_dialog() -> ProgressDialog:
+	return _progress_dialog
+
+
+func _process(_delta: float) -> void:
+	if not is_exporting():
+		return
+	if _thread.is_alive():
+		if _renderer.is_writing():
+			_progress_dialog.show_busy("Writing the PNG file…")
+		else:
+			_progress_dialog.show_progress(_renderer.progress())
+		return
+	var error: String = _thread.wait_to_finish()
+	_thread = null
+	set_process(false)
+	_progress_dialog.close()
+	if error.is_empty() and _renderer.is_cancelled():
+		export_cancelled.emit()
+	else:
+		export_finished.emit(_export_path, _export_size, error)
 
 
 func _add_row(grid: GridContainer, label_text: String, control: Control) -> void:
@@ -183,18 +236,14 @@ func _ask_for_file() -> void:
 	_file_dialog.popup_centered(FILE_DIALOG_SIZE)
 
 
-func _on_file_selected(path: String) -> void:
-	# Let the "Exporting…" notice draw before the (blocking) render starts.
-	_busy_dialog.popup_centered()
-	await get_tree().process_frame
-	await get_tree().process_frame
-	export_to(path)
-	_busy_dialog.hide()
-
-
 func _exit_tree() -> void:
+	# A thread must be joined before it is freed; cancelling keeps the wait short.
+	if is_exporting():
+		_renderer.cancel()
+		_thread.wait_to_finish()
+		_thread = null
 	# Free the sibling dialogs only if their deferred add never happened (no parent); once
 	# added, the parent frees them, and freeing them here while it is tearing down crashes.
-	for dialog: Window in [_file_dialog, _busy_dialog]:
+	for dialog: Window in [_file_dialog, _progress_dialog]:
 		if is_instance_valid(dialog) and dialog.get_parent() == null:
 			dialog.free()

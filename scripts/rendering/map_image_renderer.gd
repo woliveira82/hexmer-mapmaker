@@ -9,6 +9,12 @@ extends RefCounted
 ## 2·size bounding square and is clipped to the hexagon; OBJECT sprites are drawn whole
 ## (scaled and offset) after all terrain; then the grid, then annotations ([AnnotationPainter]). Per-hex rotation / mirroring follows
 ## [method TerrainDefinition.placement_index]; each (cell, placement) stamp is built once.
+##
+## Work is split so it can run off the main thread: [method prepare] (main thread, fast)
+## copies everything that touches the map, textures or fonts; [method render_prepared] and
+## [method write_png] use only that copy and may run on a [Thread]. Meanwhile
+## [method progress], [method is_writing] and [method cancel] are safe from any thread.
+## [method render] and [method export_png] do both steps in one blocking call.
 
 
 ## Export options.
@@ -40,6 +46,23 @@ var missing_color: Color = Color(1.0, 0.0, 1.0)
 ## Why the last [method render] returned null; empty otherwise.
 var last_error: String = ""
 
+var _settings: Settings
+var _layout: HexLayout
+var _grid_size: Vector2i
+var _size: Vector2i
+var _origin: Vector2
+var _layers: Array[LayerSnapshot] = []
+var _sources: Dictionary[int, CellSource] = {}
+var _annotations: AnnotationPainter
+
+## Guards the members below, which are shared between threads.
+var _mutex := Mutex.new()
+var _cancelled: bool = false
+var _committed: bool = false
+var _writing: bool = false
+var _rows_done: int = 0
+var _rows_total: int = 1
+
 var _box_size: Vector2i
 var _box_center: Vector2
 var _fill_mask: PackedByteArray
@@ -54,6 +77,24 @@ class Stamp:
 	extends RefCounted
 	var image: Image
 	var offset: Vector2i = Vector2i.ZERO
+
+
+## A visible layer's cell codes, and which passes it has anything to draw in.
+class LayerSnapshot:
+	extends RefCounted
+	var codes: PackedInt32Array
+	var has_terrain: bool = false
+	var has_objects: bool = false
+
+
+## What a cell code draws: its definition (null if unknown) and RGBA8 sprite (null if none).
+class CellSource:
+	extends RefCounted
+	var definition: TerrainDefinition
+	var sprite: Image
+
+	func is_object() -> bool:
+		return definition != null and definition.is_object()
 
 
 ## Returns the map-space rectangle covered by the map's hexes.
@@ -85,80 +126,214 @@ static func max_scale(map: MapData, margin: int = 0) -> float:
 ## Renders [param map]'s visible layers (bottom first), resolving terrains through
 ## [param registry]. Returns null and sets [member last_error] if the image would be too large.
 func render(map: MapData, registry: TerrainRegistry, settings: Settings) -> Image:
-	last_error = ""
-	var size: Vector2i = output_size(map, settings)
-	if not is_size_allowed(size):
-		last_error = "The image would be %d × %d px; the limit is %d px per side and %d megapixels. Lower the scale." % [
-			size.x, size.y, MAX_SIDE, MAX_PIXELS / 1_000_000]
-		return null
-	var image := Image.create_empty(size.x, size.y, false, Image.FORMAT_RGBA8)
-	image.fill(settings.background)
-	_build_masks(map.layout, settings.scale)
-
-	var origin: Vector2 = Vector2.ONE * settings.margin - map_bounds(map).position * settings.scale
-	# Cell code -> definition (null if unknown); (code, placement) key -> stamp.
-	var definitions: Dictionary[int, TerrainDefinition] = {}
-	var stamps: Dictionary[int, Stamp] = {}
-	for object_pass: bool in [false, true]:
-		for layer: MapLayer in map.get_layers():
-			if not layer.visible or layer.cell_count() == 0:
-				continue
-			var codes: PackedInt32Array = layer.get_codes()
-			_each_hex(map, settings.scale, origin, func(index: int, dst: Vector2i, offset_hex: Vector2i) -> void:
-				var code: int = codes[index]
-				if code == MapCell.EMPTY:
-					return
-				if not definitions.has(code):
-					definitions[code] = registry.get_definition(MapCell.decode(code).terrain_id)
-				var definition: TerrainDefinition = definitions[code]
-				if (definition != null and definition.is_object()) != object_pass:
-					return
-				var placement: int = 0
-				if definition != null and (definition.random_flip or definition.random_rotation):
-					placement = definition.placement_index(HexCoordinates.even_r_to_axial(offset_hex))
-				var key: int = code * 16 + placement
-				var stamp: Stamp = stamps.get(key)
-				if stamp == null:
-					stamp = _make_stamp(MapCell.decode(code), definition, placement)
-					stamps[key] = stamp
-				image.blend_rect(stamp.image, Rect2i(Vector2i.ZERO, stamp.image.get_size()), dst + stamp.offset))
-	if settings.show_grid:
-		var grid_stamp: Image = _solid_stamp(settings.grid_color, _grid_mask)
-		_each_hex(map, settings.scale, origin, func(_index: int, dst: Vector2i, _hex: Vector2i) -> void:
-			image.blend_rect(grid_stamp, Rect2i(Vector2i.ZERO, _box_size), dst))
-	if settings.show_annotations:
-		AnnotationPainter.new().paint(image, map, settings.scale, origin)
-	return image
+	return render_prepared() if prepare(map, registry, settings) else null
 
 
 ## Renders and writes a PNG to [param path]. Returns "" or an error message.
 func export_png(map: MapData, registry: TerrainRegistry, settings: Settings, path: String) -> String:
+	return write_png(path) if prepare(map, registry, settings) else last_error
+
+
+## Copies what the export needs from [param map] and [param registry]; later changes to them
+## don't affect it. Main thread only (reads textures and fonts). Use one renderer per export
+## when cancelling. Returns false and sets [member last_error] if the image would be too large.
+func prepare(map: MapData, registry: TerrainRegistry, settings: Settings) -> bool:
+	last_error = ""
+	_size = output_size(map, settings)
+	if not is_size_allowed(_size):
+		last_error = "The image would be %d × %d px; the limit is %d px per side and %d megapixels. Lower the scale." % [
+			_size.x, _size.y, MAX_SIDE, MAX_PIXELS / 1_000_000]
+		return false
+	_settings = settings
+	_layout = HexLayout.new(map.layout.orientation, map.layout.hex_size, map.layout.origin)
+	_grid_size = Vector2i(map.grid.width, map.grid.height)
+	_origin = Vector2.ONE * settings.margin - map_bounds(map).position * settings.scale
+	_layers.clear()
+	_sources.clear()
+	var passes: int = 1 if settings.show_grid else 0
+	for layer: MapLayer in map.get_layers():
+		if not layer.visible or layer.cell_count() == 0:
+			continue
+		var snapshot: LayerSnapshot = _snapshot_layer(layer, registry)
+		_layers.append(snapshot)
+		passes += int(snapshot.has_terrain) + int(snapshot.has_objects)
+	_annotations = null
+	if settings.show_annotations:
+		_annotations = AnnotationPainter.new()
+		_annotations.prepare(map, settings.scale, _origin)
+	_rows_done = 0
+	_rows_total = maxi(passes * _grid_size.y, 1)
+	return true
+
+
+## Renders what [method prepare] copied. Returns null if cancelled. Any thread.
+func render_prepared() -> Image:
+	var image := Image.create_empty(_size.x, _size.y, false, Image.FORMAT_RGBA8)
+	image.fill(_settings.background)
+	_build_masks(_layout, _settings.scale)
+	# (code, placement) key -> stamp.
+	var stamps: Dictionary[int, Stamp] = {}
+	for object_pass: bool in [false, true]:
+		for layer: LayerSnapshot in _layers:
+			if not (layer.has_objects if object_pass else layer.has_terrain):
+				continue
+			if not _blend_layer(image, layer.codes, object_pass, stamps):
+				return null
+	if _settings.show_grid:
+		var grid_stamp: Image = _solid_stamp(_settings.grid_color, _grid_mask)
+		var drawn: bool = _each_hex(func(_index: int, dst: Vector2i, _hex: Vector2i) -> void:
+			image.blend_rect(grid_stamp, Rect2i(Vector2i.ZERO, _box_size), dst))
+		if not drawn:
+			return null
+	if _annotations != null and not _annotations.blend(image, is_cancelled):
+		return null
+	return image
+
+
+## Renders what [method prepare] copied and writes it to [param path], through a temporary
+## file so that a failed or cancelled export leaves an existing file untouched. Any thread.
+## Returns "" or an error message; also "" if cancelled (see [method is_cancelled]).
+func write_png(path: String) -> String:
 	if not DirAccess.dir_exists_absolute(path.get_base_dir()):
 		return "Could not write \"%s\": the folder does not exist." % path
-	var image: Image = render(map, registry, settings)
+	var image: Image = render_prepared()
 	if image == null:
-		return last_error
-	var error: Error = image.save_png(path)
+		return ""
+	_set_writing(true)
+	var temp_path: String = path + ".tmp"
+	var error: Error = image.save_png(temp_path)
+	if error == OK and _commit():
+		error = DirAccess.rename_absolute(temp_path, path)
+		if error == OK:
+			return ""
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(temp_path)
 	if error != OK:
 		return "Could not write \"%s\": %s" % [path, error_string(error)]
 	return ""
 
 
+## Asks a running export to stop soon. No effect once the finished file is being put in place.
+func cancel() -> void:
+	_mutex.lock()
+	_cancelled = not _committed
+	_mutex.unlock()
+
+
+## Returns true if [method cancel] stopped (or will stop) the export.
+func is_cancelled() -> bool:
+	_mutex.lock()
+	var result: bool = _cancelled
+	_mutex.unlock()
+	return result
+
+
+## Returns how much has been rendered (0–1). Writing the PNG file comes after 1.
+func progress() -> float:
+	_mutex.lock()
+	var result: float = float(_rows_done) / _rows_total
+	_mutex.unlock()
+	return result
+
+
+## Returns true once rendering is done and the PNG file is being written.
+func is_writing() -> bool:
+	_mutex.lock()
+	var result: bool = _writing
+	_mutex.unlock()
+	return result
+
+
+func _set_writing(value: bool) -> void:
+	_mutex.lock()
+	_writing = value
+	_mutex.unlock()
+
+
+## Decides between cancelling and finishing: returns false if cancelled, else rules out a
+## later [method cancel].
+func _commit() -> bool:
+	_mutex.lock()
+	_committed = not _cancelled
+	var result: bool = _committed
+	_mutex.unlock()
+	return result
+
+
+## Counts one finished row. Returns false if the export was cancelled.
+func _advance() -> bool:
+	_mutex.lock()
+	_rows_done += 1
+	var result: bool = not _cancelled
+	_mutex.unlock()
+	return result
+
+
+## Copies [param layer]'s codes and adds the sources of the codes it uses.
+func _snapshot_layer(layer: MapLayer, registry: TerrainRegistry) -> LayerSnapshot:
+	var snapshot := LayerSnapshot.new()
+	snapshot.codes = layer.get_codes()
+	# Distinct codes by hopping through a sorted copy: native, unlike a loop over every hex.
+	var sorted: PackedInt32Array = snapshot.codes.duplicate()
+	sorted.sort()
+	var i: int = 0
+	while i < sorted.size():
+		var code: int = sorted[i]
+		i = sorted.bsearch(code + 1)
+		if code == MapCell.EMPTY:
+			continue
+		if not _sources.has(code):
+			var cell: MapCell = MapCell.decode(code)
+			var source := CellSource.new()
+			source.definition = registry.get_definition(cell.terrain_id)
+			if source.definition != null:
+				source.sprite = _sprite_image(source.definition, cell.variant)
+			_sources[code] = source
+		if _sources[code].is_object():
+			snapshot.has_objects = true
+		else:
+			snapshot.has_terrain = true
+	return snapshot
+
+
+## Blends one layer's terrain or object cells. Returns false if cancelled.
+func _blend_layer(image: Image, codes: PackedInt32Array, object_pass: bool, stamps: Dictionary[int, Stamp]) -> bool:
+	return _each_hex(func(index: int, dst: Vector2i, offset_hex: Vector2i) -> void:
+		var code: int = codes[index]
+		if code == MapCell.EMPTY:
+			return
+		var source: CellSource = _sources[code]
+		if source.is_object() != object_pass:
+			return
+		var definition: TerrainDefinition = source.definition
+		var placement: int = 0
+		if definition != null and (definition.random_flip or definition.random_rotation):
+			placement = definition.placement_index(HexCoordinates.even_r_to_axial(offset_hex))
+		var key: int = code * 16 + placement
+		var stamp: Stamp = stamps.get(key)
+		if stamp == null:
+			stamp = _make_stamp(source, placement)
+			stamps[key] = stamp
+		image.blend_rect(stamp.image, Rect2i(Vector2i.ZERO, stamp.image.get_size()), dst + stamp.offset))
+
+
 ## Calls [param visit] with (grid index, top-left output pixel of the hex box, even-r offset
-## coordinates) for every hex.
+## coordinates) for every hex. Returns false if cancelled (checked after each row).
 ## Even-r centres are linear along a row, so each row needs one conversion.
-func _each_hex(map: MapData, scale: float, origin: Vector2, visit: Callable) -> void:
-	var layout: HexLayout = map.layout
-	var width: int = map.grid.width
-	var step: Vector2 = (layout.hex_to_pixel(Vector2i(1, 0)) - layout.hex_to_pixel(Vector2i.ZERO)) * scale
+func _each_hex(visit: Callable) -> bool:
+	var scale: float = _settings.scale
+	var step: Vector2 = (_layout.hex_to_pixel(Vector2i(1, 0)) - _layout.hex_to_pixel(Vector2i.ZERO)) * scale
 	var index: int = 0
-	for row: int in map.grid.height:
-		var center: Vector2 = origin + layout.hex_to_pixel(HexCoordinates.even_r_to_axial(Vector2i(0, row))) * scale
+	for row: int in _grid_size.y:
+		var center: Vector2 = _origin + _layout.hex_to_pixel(HexCoordinates.even_r_to_axial(Vector2i(0, row))) * scale
 		var corner: Vector2 = center - _box_center
-		for col: int in width:
+		for col: int in _grid_size.x:
 			visit.call(index, Vector2i(roundi(corner.x), roundi(corner.y)), Vector2i(col, row))
 			corner += step
 			index += 1
+		if not _advance():
+			return false
+	return true
 
 
 ## Builds the hex fill mask and the grid line mask (one byte per pixel of the hex box).
@@ -196,16 +371,18 @@ static func _offset(polygon: PackedVector2Array, delta: float) -> PackedVector2A
 	return result[0] if not result.is_empty() else PackedVector2Array()
 
 
-## Returns the stamp for [param cell] with placement [param placement]: TERRAIN cells give
+## Returns the stamp for [param source] with placement [param placement]: TERRAIN cells give
 ## the hex-clipped sprite variant (else the placeholder colour, else [member missing_color]);
 ## OBJECT cells give the whole sprite, scaled, offset and transformed (else a small hexagon
 ## in the placeholder colour).
-func _make_stamp(cell: MapCell, definition: TerrainDefinition, placement: int) -> Stamp:
+func _make_stamp(source: CellSource, placement: int) -> Stamp:
+	var definition: TerrainDefinition = source.definition
 	var stamp := Stamp.new()
 	if definition == null:
 		stamp.image = _solid_stamp(missing_color, _fill_mask)
 		return stamp
-	var sprite: Image = _sprite_image(definition, cell.variant)
+	# A copy: stamps resize it, and each placement needs the original.
+	var sprite: Image = source.sprite.duplicate() if source.sprite != null else null
 	if definition.is_object():
 		return _make_object_stamp(definition, sprite, placement)
 	if sprite == null:
@@ -253,7 +430,8 @@ func _make_object_stamp(definition: TerrainDefinition, sprite: Image, placement:
 	return stamp
 
 
-## Returns an RGBA8 copy of the definition's sprite for [param variant], or null.
+## Returns an RGBA8 copy of the definition's sprite for [param variant], or null. Main thread
+## only: may read the texture back from the GPU.
 func _sprite_image(definition: TerrainDefinition, variant: int) -> Image:
 	var texture: Texture2D = definition.get_variant_texture(variant)
 	var sprite: Image = texture.get_image() if texture != null else null

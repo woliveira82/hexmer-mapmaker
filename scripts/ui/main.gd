@@ -353,6 +353,9 @@ func _exit_tree() -> void:
 
 
 func _request_quit() -> void:
+	# The export's progress window is modal and has its own Cancel button.
+	if _export_dialog.is_exporting():
+		return
 	_files.guard(get_tree().quit, "quitting")
 
 

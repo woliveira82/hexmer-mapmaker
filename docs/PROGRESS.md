@@ -422,6 +422,22 @@
     up); the old quarter-hex placement error is gone.
 - [ ] Step 3a manual check (Windows): zoom out on a 1000 × 1000 map, generate / fill / paint
   while zoomed out, toggle layers, import or remove a sprite pack.
+- [x] Step 3b: PNG export on a worker thread, 367 tests green
+  - `MapImageRenderer` is split in two: `prepare()` (main thread) copies layer codes, sprites
+    and glyphs; `render_prepared()` / `write_png()` use only that copy on a `Thread`.
+    `progress()`, `is_writing()`, `cancel()` are mutex-guarded. `AnnotationPainter` is split the
+    same way (`prepare()` / `blend()`). `render()` / `export_png()` still do it all, blocking.
+  - `ProgressDialog` (`scripts/ui/`, reusable): modal message, bar and Cancel. `ExportDialog`
+    polls the thread each frame; `export_cancelled` is emitted instead of `export_finished`.
+    Quitting is ignored while an export runs (cancel it first).
+  - The PNG is written to `<name>.png.tmp` and renamed, so a failed or cancelled export leaves
+    an existing file untouched.
+  - Output is unchanged (same pixels as before in both orientations at three scales).
+    Measured on WSLg with a 1000 × 1000 map: main thread blocked ≈ 30 ms at the start, worst
+    frame 27 ms while exporting, cancel ≈ 25 ms (cancelling during the PNG write waits for it,
+    ≈ 2.5 s for 60 megapixels).
+- [ ] Step 3b manual check (Windows): export a large map, watch the bar, cancel, export over an
+  existing file.
 
 ## Known issues
 - Annotations can't be dragged to
@@ -442,9 +458,7 @@
   later app version, or with a different terrain/biome library, every changed hex counts as
   a manual edit and is kept (nothing is lost, but less gets regenerated). Generating only
   inside a selection is not supported yet.
-- PNG export runs on the main thread: the window freezes (with an "Exporting…" notice) for
-  big images, up to ~10 s at the size limit. Could move to a thread (stamps on the main thread,
-  blending off it). Images above 16384 px per side need tiled PNG writing (Milestone 5).
+- PNG export takes over 10 s for very large maps (in the background). Images above 16384 px per side need tiled PNG writing (Milestone 5).
 - Undoing back to the saved state still counts as unsaved (dirty is not tied to the undo
   stack). Undo history is cleared when a map is opened or created.
 - Map settings panel limits are 1–1000 hexes and 4–256 px; files may hold larger values

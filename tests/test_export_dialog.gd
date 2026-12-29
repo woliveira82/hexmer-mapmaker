@@ -16,16 +16,32 @@ func before_each() -> void:
 	add_child_autofree(_main)
 	_dialog = _main.get_node("ExportDialog")
 	_files = _main.get_node("ProjectFiles")
+	# The dialog adds its file and progress windows deferred.
+	await get_tree().process_frame
 
 
 func after_each() -> void:
-	for path: String in [PNG_PATH]:
+	for path: String in [PNG_PATH, PNG_PATH + ".tmp"]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)
 
 
 func _map() -> MapData:
 	return (_main.get("_controller") as EditorController).map
+
+
+## Exports in the background and waits for it to end.
+func _export(path: String) -> void:
+	_dialog.export_to(path)
+	await wait_until(func() -> bool: return not _dialog.is_exporting(), 20.0)
+
+
+## A map whose export takes long enough to be interrupted.
+func _open_slow_export() -> void:
+	_main.call("rebuild_map", 300, 300, HexLayout.HexOrientation.POINTY_TOP, 32.0)
+	_map().fill_layer(_map().get_layers()[0].id, MapCell.new(&"grassland"))
+	_main.call("show_export_dialog")
+	_dialog.set_options(20.0, true, false)
 
 
 func test_menu_item_opens_the_dialog_at_full_size() -> void:
@@ -62,7 +78,10 @@ func test_large_maps_start_at_the_largest_allowed_scale() -> void:
 func test_export_writes_the_png_and_reports_it() -> void:
 	_main.call("show_export_dialog")
 	_dialog.set_options(25.0, true, false)
-	assert_eq(_dialog.export_to(PNG_PATH.get_basename()), "", "extension added")
+	watch_signals(_dialog)
+	await _export(PNG_PATH.get_basename())
+	assert_signal_emitted_with_parameters(_dialog, "export_finished", [PNG_PATH, _dialog.get_output_size(), ""])
+	assert_false(_dialog.get_progress_dialog().visible)
 	var image := Image.load_from_file(PNG_PATH)
 	assert_eq(image.get_size(), _dialog.get_output_size())
 	var message: AcceptDialog = _files.get_message_dialog()
@@ -72,14 +91,14 @@ func test_export_writes_the_png_and_reports_it() -> void:
 
 func test_export_failure_is_reported() -> void:
 	_main.call("show_export_dialog")
-	assert_ne(_dialog.export_to("user://no_such_dir/x/out.png"), "")
+	await _export("user://no_such_dir/x/out.png")
 	assert_eq(_files.get_message_dialog().title, "Could not export PNG")
 
 
 func test_export_does_not_change_the_map_or_its_saved_state() -> void:
 	var before: String = MapSerializer.to_json(_map())
 	_main.call("show_export_dialog")
-	_dialog.export_to(PNG_PATH)
+	await _export(PNG_PATH)
 	assert_eq(MapSerializer.to_json(_map()), before)
 	assert_false(_files.document.is_dirty)
 
@@ -101,3 +120,40 @@ func test_labels_option_controls_annotations() -> void:
 	_dialog.set_options(100.0, false, false, false)
 	assert_false(_dialog.get_settings().show_annotations)
 	_dialog.hide()
+
+
+func test_export_runs_in_the_background_with_progress() -> void:
+	_open_slow_export()
+	_dialog.export_to(PNG_PATH)
+	assert_true(_dialog.is_exporting(), "returns before the export is done")
+	assert_true(_dialog.get_progress_dialog().visible)
+	var frames: Array[int] = [0]
+	await wait_until(func() -> bool:
+		frames[0] += 1
+		return not _dialog.is_exporting(), 20.0)
+	assert_gt(frames[0], 3, "frames keep running meanwhile")
+	assert_true(FileAccess.file_exists(PNG_PATH))
+
+
+func test_cancel_keeps_an_existing_file_and_reports_nothing() -> void:
+	var old := FileAccess.open(PNG_PATH, FileAccess.WRITE)
+	old.store_string("old")
+	old.close()
+	_open_slow_export()
+	watch_signals(_dialog)
+	_dialog.export_to(PNG_PATH)
+	_dialog.get_progress_dialog().get_ok_button().pressed.emit()
+	await wait_until(func() -> bool: return not _dialog.is_exporting(), 20.0)
+	assert_signal_emitted(_dialog, "export_cancelled")
+	assert_signal_not_emitted(_dialog, "export_finished")
+	assert_false(_dialog.get_progress_dialog().visible)
+	assert_eq(FileAccess.get_file_as_string(PNG_PATH), "old")
+	assert_false(FileAccess.file_exists(PNG_PATH + ".tmp"))
+
+
+func test_closing_the_app_during_an_export_stops_it() -> void:
+	_open_slow_export()
+	_dialog.export_to(PNG_PATH)
+	remove_child(_main)
+	assert_false(_dialog.is_exporting(), "thread joined")
+	assert_false(FileAccess.file_exists(PNG_PATH))

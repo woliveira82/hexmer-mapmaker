@@ -34,7 +34,7 @@ func test_active_layer_flags() -> void:
 	bar.set_active_layer("Roads", true, false)
 	assert_eq(bar.get_texts()[2], "Layer: Roads")
 	bar.set_active_layer("Roads", false, true)
-	assert_eq(bar.get_texts()[2], "Layer: Roads (hidden, locked)")
+	assert_eq(bar.get_texts()[2], "Layer (hidden, locked): Roads")
 
 
 func test_selection_text() -> void:
@@ -44,3 +44,27 @@ func test_selection_text() -> void:
 	assert_string_contains(bar.get_texts()[1], StatusBar.format_hex(Vector2i(2, 0)))
 	bar.set_selection(12, Vector2i.ZERO)
 	assert_eq(bar.get_texts()[1], "Selected: 12 hexes")
+
+
+func test_longest_texts_fit_the_smallest_window() -> void:
+	# The UI is never laid out narrower than the project's window width (stretch aspect "expand").
+	var width: int = ProjectSettings.get_setting("display/window/size/viewport_width")
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(width, 648)
+	add_child_autofree(viewport)
+	var bar: StatusBar = StatusBarScene.instantiate()
+	viewport.add_child(bar)
+	bar.set_map_info(1000, 1000, HexLayout.HexOrientation.POINTY_TOP)
+	var hex: Vector2i = HexCoordinates.even_r_to_axial(Vector2i(100, 999))
+	bar.set_hover(hex, true)
+	bar.set_selection(1, hex)
+	bar.set_active_layer("A layer name as long as the layer panel's name field allows it.", false, true)
+	bar.set_zoom(8.0)
+	await wait_process_frames(2)
+	assert_eq(bar.get_global_rect().position.x, 0.0)
+	assert_eq(bar.size.x, float(width), "as wide as the window")
+	var layer: Label = bar.get_node("%LayerLabel")
+	var flags_width: float = layer.get_theme_font("font").get_string_size(
+		"Layer (hidden, locked): ", HORIZONTAL_ALIGNMENT_LEFT, -1, layer.get_theme_font_size("font_size")).x
+	assert_gt(layer.size.x, flags_width, "the flags are never cut off")
+	assert_string_contains(layer.tooltip_text, "allows it.", "the tooltip has the full name")

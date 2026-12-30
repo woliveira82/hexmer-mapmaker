@@ -179,7 +179,7 @@ func test_layer_panel_drives_layers_and_status() -> void:
 	panel.rename_requested.emit(controller.active_layer_id, "Rivers")
 	assert_string_contains(status.get_texts()[2], "Rivers")
 	panel.lock_toggled.emit(controller.active_layer_id, true)
-	assert_string_contains(status.get_texts()[2], "Rivers (locked)")
+	assert_string_contains(status.get_texts()[2], "(locked): Rivers")
 	panel.delete_requested.emit(controller.active_layer_id)
 	assert_eq(map.layer_count(), 6)
 	assert_eq(controller.active_layer_id, details, "falls back to the layer below")

@@ -15,6 +15,7 @@ const MAX_SCALE_PERCENT: float = 800.0
 const FILE_FILTER: String = "*.png ; PNG images"
 const FILE_DIALOG_SIZE: Vector2i = Vector2i(720, 480)
 const BACKGROUND_SETTING: String = "rendering/environment/defaults/default_clear_color"
+const LARGE_IMAGE_NOTE: String = "Very large: many programs can't open it."
 const ERROR_COLOR: Color = Color(1.0, 0.45, 0.4)
 
 var _map: MapData
@@ -98,12 +99,12 @@ func _ready() -> void:
 
 
 ## Shows the options for [param map]. [param file_name] is the suggested PNG name. The
-## scale starts at 100 % (or the largest allowed) until the user changes it.
+## scale starts at 100 % (or the largest that most programs can open) until the user changes it.
 func open_for(map: MapData, registry: TerrainRegistry, file_name: String) -> void:
 	_map = map
 	_registry = registry
 	if not _has_custom_scale:
-		_scale_spin.set_value_no_signal(minf(100.0, floorf(MapImageRenderer.max_scale(map) * 100.0)))
+		_scale_spin.set_value_no_signal(minf(100.0, floorf(MapImageRenderer.max_image_scale(map) * 100.0)))
 	_scale_spin.set_value_no_signal(clampf(_scale_spin.value, MIN_SCALE_PERCENT, _max_percent()))
 	if not _has_export_dir:
 		# The first export of a session starts in the maps folder; later ones where the last went.
@@ -189,10 +190,7 @@ func _process(_delta: float) -> void:
 	if not is_exporting():
 		return
 	if _thread.is_alive():
-		if _renderer.is_writing():
-			_progress_dialog.show_busy("Writing the PNG file…")
-		else:
-			_progress_dialog.show_progress(_renderer.progress())
+		_progress_dialog.show_progress(_renderer.progress())
 		return
 	var error: String = _thread.wait_to_finish()
 	_thread = null
@@ -225,6 +223,8 @@ func _update_size() -> void:
 	_hex_label.text = "≈ %d px" % roundi(hex_width)
 	if allowed:
 		_size_label.text = "%d × %d px" % [size.x, size.y]
+		if not MapImageRenderer.is_image_size(size):
+			_size_label.text += "\n" + LARGE_IMAGE_NOTE
 		_size_label.remove_theme_color_override("font_color")
 	else:
 		_size_label.text = "%d × %d px: too large (at most %d %%)" % [size.x, size.y, roundi(_max_percent())]

@@ -54,9 +54,10 @@ func prepare(map: MapData, scale: float, origin: Vector2) -> void:
 			add_text(annotation, map.layout, scale, center)
 
 
-## Draws everything collected so far into [param image], in order. [param is_cancelled]
-## (() -> bool) is asked before each mark. Returns false if it was cancelled.
-func blend(image: Image, is_cancelled: Callable) -> bool:
+## Draws everything collected so far into [param image], in order. [param image] is the part
+## of the output starting [param top] pixels down. [param is_cancelled] (() -> bool) is asked
+## before each mark. Returns false if it was cancelled.
+func blend(image: Image, is_cancelled: Callable, top: int = 0) -> bool:
 	for mark: Mark in _marks:
 		if is_cancelled.call():
 			return false
@@ -68,7 +69,7 @@ func blend(image: Image, is_cancelled: Callable) -> bool:
 		var top_left: Vector2 = mark.position
 		if mark.coverage == null:
 			top_left -= Vector2(stamp.get_size()) / 2.0
-		image.blend_rect(stamp, Rect2i(Vector2i.ZERO, stamp.get_size()), Vector2i(top_left.round()))
+		image.blend_rect(stamp, Rect2i(Vector2i.ZERO, stamp.get_size()), Vector2i(top_left.round()) - Vector2i(0, top))
 	return true
 
 

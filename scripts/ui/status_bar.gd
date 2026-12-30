@@ -1,6 +1,8 @@
 class_name StatusBar
 extends PanelContainer
 ## Bottom status bar: hovered and selected hex, active layer, map dimensions/orientation and zoom.
+## The layer field takes the room the others leave and is shortened with "…" if needed, so
+## the bar never gets wider than the window.
 
 const NO_HEX_TEXT: String = "—"
 
@@ -44,17 +46,17 @@ func set_selection(count: int, hex: Vector2i) -> void:
 
 
 ## Shows the active layer's name, flagged if it is hidden or locked (paint and erase
-## don't act on it then). An empty [param layer_name] shows a dash.
+## don't act on it then). The flags come first so that shortening never hides them. An
+## empty [param layer_name] shows a dash.
 func set_active_layer(layer_name: String, is_visible: bool, is_locked: bool) -> void:
 	var flags: Array[String] = []
 	if not is_visible:
 		flags.append("hidden")
 	if is_locked:
 		flags.append("locked")
-	var text: String = layer_name if not layer_name.is_empty() else NO_HEX_TEXT
-	if not flags.is_empty():
-		text += " (%s)" % ", ".join(flags)
-	_layer_label.text = "Layer: %s" % text
+	var flag_text: String = " (%s)" % ", ".join(flags) if not flags.is_empty() else ""
+	_layer_label.text = "Layer%s: %s" % [flag_text, layer_name if not layer_name.is_empty() else NO_HEX_TEXT]
+	_layer_label.tooltip_text = _layer_label.text
 
 
 ## Shows the map dimensions and orientation.

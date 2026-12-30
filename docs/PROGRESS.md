@@ -475,6 +475,9 @@
   The right column is now anchored above the status bar like the terrain palette
   (`Main._fit_side_panels()`); the layer list takes the remaining height, scrolls, and scrolls
   to the active layer when that changes.
+- [x] Fix: the status bar was wider than the default window, cutting text off at both ends, 383
+  tests green. Smaller text and spacing; the layer field takes the remaining room and is
+  shortened with "…" (full text in the tooltip), with its hidden/locked flag before the name.
 
 ## Known issues
 - Annotations can't be dragged to
@@ -512,7 +515,7 @@
 - Undo/redo of a paint stroke still applies to a layer locked afterwards (lock only blocks
   new edits).
 - Painting on a hidden or locked layer silently does nothing; the only hint is the status
-  bar's "(hidden)" / "(locked)" flag.
+  bar's "(hidden)" / "(locked)" flag before the layer name.
 - The grid overlay is not a row in the layer panel (spec lists it as a layer); it is always shown.
 - Layers can only be reordered with Up/Down; no drag-and-drop yet.
 - No "select all" or "invert selection" yet.

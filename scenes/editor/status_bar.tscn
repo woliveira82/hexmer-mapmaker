@@ -20,38 +20,41 @@ theme_override_constants/margin_bottom = 4
 
 [node name="Fields" type="HBoxContainer" parent="Margin"]
 layout_mode = 2
-theme_override_constants/separation = 24
+theme_override_constants/separation = 16
 
 [node name="HoverLabel" type="Label" parent="Margin/Fields"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(260, 0)
+custom_minimum_size = Vector2(250, 0)
 layout_mode = 2
+theme_override_font_sizes/font_size = 14
 text = "Hex: —"
 
 [node name="SelectedLabel" type="Label" parent="Margin/Fields"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(300, 0)
+custom_minimum_size = Vector2(280, 0)
 layout_mode = 2
+theme_override_font_sizes/font_size = 14
 text = "Selected: —"
 
 [node name="LayerLabel" type="Label" parent="Margin/Fields"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(220, 0)
-layout_mode = 2
-text = "Layer: —"
-
-[node name="Spacer" type="Control" parent="Margin/Fields"]
 layout_mode = 2
 size_flags_horizontal = 3
+mouse_filter = 1
+theme_override_font_sizes/font_size = 14
+text = "Layer: —"
+text_overrun_behavior = 3
 
 [node name="MapLabel" type="Label" parent="Margin/Fields"]
 unique_name_in_owner = true
 layout_mode = 2
+theme_override_font_sizes/font_size = 14
 text = "Map: —"
 
 [node name="ZoomLabel" type="Label" parent="Margin/Fields"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(100, 0)
+custom_minimum_size = Vector2(84, 0)
 layout_mode = 2
+theme_override_font_sizes/font_size = 14
 text = "Zoom: —"
 horizontal_alignment = 2

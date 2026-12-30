@@ -10,7 +10,7 @@ enum Tool { SELECT, PAINT, ERASE, FILL, ANNOTATE }
 signal hovered_changed(hex: Vector2i, inside: bool)
 ## Emitted when the selection changes.
 signal selection_changed
-## Emitted while a selection drag is in progress: the even-r offset rectangle being dragged
+## Emitted while a selection drag is in progress: the offset rectangle being dragged
 ## (clipped to the map) and how it will combine with the selection. Emitted once more with
 ## [param active] false when the drag ends.
 signal selection_preview_changed(rect: Rect2i, mode: HexSelection.Mode, active: bool)
@@ -88,7 +88,7 @@ func _init(p_map: MapData, p_registry: TerrainRegistry) -> void:
 	registry = p_registry
 	rng.randomize()
 	map.layers_changed.connect(_on_layers_changed)
-	selection = HexSelection.new(map.grid.width, map.grid.height)
+	selection = HexSelection.new(map.grid.width, map.grid.height, map.grid.offset_type)
 	_reset_active_layer()
 	var ids: Array[StringName] = registry.ids()
 	if not ids.is_empty():
@@ -104,7 +104,7 @@ func set_map(p_map: MapData) -> void:
 	map.layers_changed.disconnect(_on_layers_changed)
 	map = p_map
 	map.layers_changed.connect(_on_layers_changed)
-	selection = HexSelection.new(map.grid.width, map.grid.height)
+	selection = HexSelection.new(map.grid.width, map.grid.height, map.grid.offset_type)
 	undo_stack.clear()
 	_reset_active_layer()
 
@@ -148,10 +148,10 @@ func select(hex: Vector2i) -> void:
 		selection_changed.emit()
 
 
-## Combines the hexes of the even-r rectangle spanned by [param from_hex] and [param to_hex]
+## Combines the hexes of the offset rectangle spanned by [param from_hex] and [param to_hex]
 ## (clipped to the map) with the selection according to [param mode].
 func select_rect(from_hex: Vector2i, to_hex: Vector2i, mode: HexSelection.Mode) -> void:
-	if selection.apply_offset_rect(HexSelection.offset_rect_between(from_hex, to_hex), mode):
+	if selection.apply_offset_rect(HexSelection.offset_rect_between(from_hex, to_hex, map.grid.offset_type), mode):
 		selection_changed.emit()
 
 
@@ -379,7 +379,7 @@ func redo() -> bool:
 # --- Internals ------------------------------------------------------------------------------
 
 func _emit_selection_preview() -> void:
-	var rect: Rect2i = HexSelection.offset_rect_between(_select_from, _select_to)
+	var rect: Rect2i = HexSelection.offset_rect_between(_select_from, _select_to, map.grid.offset_type)
 	selection_preview_changed.emit(rect.intersection(Rect2i(0, 0, grid.width, grid.height)), _select_mode, true)
 
 

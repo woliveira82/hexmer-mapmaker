@@ -6,6 +6,8 @@ extends PanelContainer
 
 const NO_HEX_TEXT: String = "—"
 
+var _offset_type: HexCoordinates.OffsetType = HexCoordinates.OffsetType.EVEN_R
+
 @onready var _hover_label: Label = %HoverLabel
 @onready var _selected_label: Label = %SelectedLabel
 @onready var _layer_label: Label = %LayerLabel
@@ -13,9 +15,10 @@ const NO_HEX_TEXT: String = "—"
 @onready var _zoom_label: Label = %ZoomLabel
 
 
-## Formats a hex as axial coordinates plus its even-r offset.
-static func format_hex(hex: Vector2i) -> String:
-	var offset: Vector2i = HexCoordinates.axial_to_even_r(hex)
+## Formats a hex as axial coordinates plus its offset of [param type].
+static func format_hex(
+		hex: Vector2i, type: HexCoordinates.OffsetType = HexCoordinates.OffsetType.EVEN_R) -> String:
+	var offset: Vector2i = HexCoordinates.axial_to_offset(hex, type)
 	return "(%d, %d)  [col %d, row %d]" % [hex.x, hex.y, offset.x, offset.y]
 
 
@@ -31,7 +34,7 @@ static func format_zoom(zoom_level: float) -> String:
 
 ## Shows the hovered hex, or a dash when the cursor is off the map.
 func set_hover(hex: Vector2i, inside: bool) -> void:
-	_hover_label.text = "Hex: %s" % (format_hex(hex) if inside else NO_HEX_TEXT)
+	_hover_label.text = "Hex: %s" % (format_hex(hex, _offset_type) if inside else NO_HEX_TEXT)
 
 
 ## Shows the selection: a dash when empty, the hex when [param count] is 1 (pass it as
@@ -39,7 +42,7 @@ func set_hover(hex: Vector2i, inside: bool) -> void:
 func set_selection(count: int, hex: Vector2i) -> void:
 	var text: String = NO_HEX_TEXT
 	if count == 1:
-		text = format_hex(hex)
+		text = format_hex(hex, _offset_type)
 	elif count > 1:
 		text = "%d hexes" % count
 	_selected_label.text = "Selected: %s" % text
@@ -59,9 +62,11 @@ func set_active_layer(layer_name: String, is_visible: bool, is_locked: bool) -> 
 	_layer_label.tooltip_text = _layer_label.text
 
 
-## Shows the map dimensions and orientation.
-func set_map_info(width: int, height: int, orientation: HexLayout.HexOrientation) -> void:
-	_map_label.text = "Map: %d × %d %s" % [width, height, format_orientation(orientation)]
+## Shows the map dimensions and orientation, and uses the grid's columns and rows for hexes
+## shown from now on.
+func set_map_info(grid: HexGrid, orientation: HexLayout.HexOrientation) -> void:
+	_offset_type = grid.offset_type
+	_map_label.text = "Map: %d × %d %s" % [grid.width, grid.height, format_orientation(orientation)]
 
 
 ## Shows the zoom percentage.

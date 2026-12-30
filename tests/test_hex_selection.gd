@@ -137,3 +137,23 @@ func test_mask_is_a_copy() -> void:
 	var mask: PackedByteArray = selection.get_mask()
 	selection.apply_offset_rect(Rect2i(0, 0, 2, 2), M.REPLACE)
 	assert_eq(mask.count(1), 0)
+
+
+func test_even_q_rectangles_and_outlines() -> void:
+	var type := HexCoordinates.OffsetType.EVEN_Q
+	var layout := HexLayout.new(HexLayout.HexOrientation.FLAT_TOP, Vector2(10, 10))
+	var grid := HexGrid.new(12, 10, type)
+	for rect: Rect2i in [Rect2i(2, 1, 5, 4), Rect2i(3, 3, 1, 1), Rect2i(0, 0, 12, 10), Rect2i(1, 2, 4, 1)]:
+		var a: Vector2i = grid.to_axial(rect.position)
+		var b: Vector2i = grid.to_axial(rect.end - Vector2i.ONE)
+		assert_eq(HexSelection.offset_rect_between(a, b, type), rect)
+		var selection := HexSelection.new(12, 10, type)
+		selection.apply_offset_rect(rect, HexSelection.Mode.REPLACE)
+		assert_eq(selection.hexes(), grid.cells_in_offset_rect(rect))
+		assert_eq(selection.first(), a)
+		var brute: int = 0
+		for hex: Vector2i in selection.hexes():
+			for neighbor: Vector2i in HexCoordinates.neighbors(hex):
+				brute += int(not selection.has(neighbor))
+		assert_eq(selection.outline(layout).size(), brute * 2, str(rect))
+		assert_eq(_segment_set(HexSelection.offset_rect_outline(rect, layout, type)), _segment_set(selection.outline(layout)), str(rect))

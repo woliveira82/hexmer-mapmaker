@@ -197,7 +197,7 @@ func get_editor_state() -> Dictionary:
 
 func _make_map() -> MapData:
 	var layout := HexLayout.new(orientation, Vector2(hex_size, hex_size))
-	var map := MapData.create_default(HexGrid.new(map_width, map_height), layout)
+	var map := MapData.create_default(HexGrid.new(map_width, map_height, HexLayout.offset_type_for(orientation)), layout)
 	map.terrain_sources = [TerrainRegistry.STARTER_TERRAIN_DIR]
 	map.sprite_packs = _packs.loaded()
 	if not default_terrain.is_empty():
@@ -212,8 +212,9 @@ func _show_map() -> void:
 	_renderer.set_map(grid, layout)
 	_annotation_renderer.set_map(_map)
 	_highlight.layout = layout
+	_highlight.offset_type = grid.offset_type
+	_status_bar.set_map_info(grid, layout.orientation)
 	_on_selection_changed()
-	_status_bar.set_map_info(grid.width, grid.height, layout.orientation)
 	_camera.map_rect = _renderer.get_map_rect()
 	_camera.fit_to_map()
 	_map.layers_changed.connect(_refresh_layers)

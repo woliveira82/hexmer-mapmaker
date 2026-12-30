@@ -5,7 +5,7 @@
 - GUT 9.7.1 installed and enabled; headless runner works.
 - Renderer: GL Compatibility (2D-only app; no 3D physics engine configured).
 - Name: "Hexmer - Map Maker".
-- Offset layout decision: even-r (pointy-top); even-q (flat-top) planned.
+- Offset layout decision: even-r (pointy-top) and even-q (flat-top, since Milestone 5).
 
 ## Milestone 1 — Hex grid foundation — done (manual acceptance passed)
 - [x] Step 1: core hex math (`scripts/core/`), 22 tests green
@@ -478,6 +478,17 @@
 - [x] Fix: the status bar was wider than the default window, cutting text off at both ends, 383
   tests green. Smaller text and spacing; the layer field takes the remaining room and is
   shortened with "…" (full text in the tooltip), with its hidden/locked flag before the name.
+- [x] Step 4: rectangular flat-top maps (even-q), 396 tests green
+  - `HexCoordinates.OffsetType` (EVEN_R / EVEN_Q); each `HexGrid` has one, and layers, selection,
+    fill, rendering, generation, export and the status bar convert through it. New maps get the
+    type that fits their orientation (`HexLayout.offset_type_for()`).
+  - File format 5: `map.offset`. Older files are even-r, so existing flat-top maps open exactly
+    as saved (slanted); nothing is moved or dropped.
+  - The generator places its noise by the real hex positions of even-q maps. Even-r maps
+    generate and export exactly as before (compared with the previous version).
+  - The low-detail shader was compared with the map at every hex centre on a real renderer.
+- [ ] Step 4 manual check (Windows): new flat-top map: paint, fill, drag-select, generate, zoom
+  out, export, save and reopen; open an old flat-top map.
 
 ## Known issues
 - Annotations can't be dragged to
@@ -492,7 +503,7 @@
   list (categories only in tooltips).
 - Closing the app while a large map is generating can wait up to about a second for the
   running generator pass.
-- The generation preview ignores the even-r half-hex row shift and draws hexes as square
+- The generation preview ignores the half-hex shift of rows (or columns) and draws hexes as square
   pixels stretched to the map's aspect ratio.
 - "Keep edits" relies on regenerating the previous generation: after a generator change in a
   later app version, or with a different terrain/biome library, every changed hex counts as
@@ -505,8 +516,7 @@
 - Map settings panel limits are 1–1000 hexes and 4–256 px; files may hold larger values
   (up to 4096), which the panel then shows clamped.
 - Terrain folders loaded for an opened map stay in the palette for later maps.
-- Bounds are always even-r. Flat-top maps therefore come out slanted, not rectangular,
-  until even-q is added.
+- Flat-top maps saved before file format 5 stay slanted (even-r); there is no conversion.
 - Touchpad pinch/pan gestures (`InputEventMagnifyGesture` / `InputEventPanGesture`) are not
   handled yet; touchpad scrolling works as wheel zoom.
 - Dragging across a panel pauses the stroke; re-entering the map joins the two points with

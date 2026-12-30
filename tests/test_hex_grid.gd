@@ -63,3 +63,17 @@ func test_index_round_trip() -> void:
 	assert_eq(grid.index_of(HexCoordinates.even_r_to_axial(Vector2i(6, 4))), 34)
 	assert_eq(grid.index_of(Vector2i(-10, 0)), -1)
 	assert_eq(grid.index_of(HexCoordinates.even_r_to_axial(Vector2i(7, 0))), -1)
+
+
+func test_even_q_grid_numbers_every_hex_once() -> void:
+	var grid := HexGrid.new(7, 5, HexCoordinates.OffsetType.EVEN_Q)
+	var cells: Array[Vector2i] = grid.cells()
+	assert_eq(cells.size(), 35)
+	for index: int in cells.size():
+		assert_eq(grid.hex_at(index), cells[index])
+		assert_eq(grid.index_of(cells[index]), index)
+		assert_true(grid.contains(cells[index]))
+	assert_false(grid.contains(grid.to_axial(Vector2i(7, 0))))
+	assert_false(grid.contains(grid.to_axial(Vector2i(0, 5))))
+	assert_false(grid.contains(grid.to_axial(Vector2i(3, -1))))
+	assert_eq(grid.duplicate().offset_type, HexCoordinates.OffsetType.EVEN_Q)

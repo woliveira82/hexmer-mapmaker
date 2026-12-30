@@ -96,12 +96,25 @@ func test_hexes_bounds_matches_corner_bounds() -> void:
 
 
 func test_offset_rect_bounds_matches_all_hexes() -> void:
-	var grid := HexGrid.new(30, 30)
+	for type: HexCoordinates.OffsetType in [HexCoordinates.OffsetType.EVEN_R, HexCoordinates.OffsetType.EVEN_Q]:
+		var grid := HexGrid.new(30, 30, type)
+		for orientation: HexLayout.HexOrientation in [HexLayout.HexOrientation.POINTY_TOP, HexLayout.HexOrientation.FLAT_TOP]:
+			var layout := HexLayout.new(orientation, Vector2(20.0, 14.0), Vector2(5.0, -3.0))
+			for rect: Rect2i in [Rect2i(0, 0, 16, 16), Rect2i(3, 1, 5, 7), Rect2i(4, 4, 1, 1), Rect2i(2, 5, 6, 1), Rect2i(1, 2, 1, 6)]:
+				var expected: Rect2 = layout.hexes_bounds(grid.cells_in_offset_rect(rect))
+				var bounds: Rect2 = layout.offset_rect_bounds(rect, type)
+				assert_almost_eq(bounds.position, expected.position, Vector2(0.001, 0.001), str(rect))
+				assert_almost_eq(bounds.size, expected.size, Vector2(0.001, 0.001), str(rect))
+	assert_eq(HexLayout.new().offset_rect_bounds(Rect2i(), HexCoordinates.OffsetType.EVEN_R), Rect2())
+
+
+func test_maps_are_rectangular_in_both_orientations() -> void:
+	var size: float = 10.0
+	var short: float = size * HexLayout.SQRT3  # hex width across flats
 	for orientation: HexLayout.HexOrientation in [HexLayout.HexOrientation.POINTY_TOP, HexLayout.HexOrientation.FLAT_TOP]:
-		var layout := HexLayout.new(orientation, Vector2(20.0, 14.0), Vector2(5.0, -3.0))
-		for rect: Rect2i in [Rect2i(0, 0, 16, 16), Rect2i(3, 1, 5, 7), Rect2i(4, 4, 1, 1), Rect2i(2, 5, 6, 1), Rect2i(1, 2, 1, 6)]:
-			var expected: Rect2 = layout.hexes_bounds(grid.cells_in_offset_rect(rect))
-			var bounds: Rect2 = layout.offset_rect_bounds(rect)
-			assert_almost_eq(bounds.position, expected.position, Vector2(0.001, 0.001), str(rect))
-			assert_almost_eq(bounds.size, expected.size, Vector2(0.001, 0.001), str(rect))
-	assert_eq(HexLayout.new().offset_rect_bounds(Rect2i()), Rect2())
+		var layout := HexLayout.new(orientation, Vector2(size, size))
+		var grid := HexGrid.new(40, 30, HexLayout.offset_type_for(orientation))
+		var expected := Vector2(40.5 * short, (30 - 1) * 1.5 * size + 2.0 * size)
+		if orientation == HexLayout.HexOrientation.FLAT_TOP:
+			expected = Vector2((40 - 1) * 1.5 * size + 2.0 * size, 30.5 * short)
+		assert_almost_eq(grid.bounds(layout).size, expected, Vector2(0.01, 0.01), "orientation %d" % orientation)

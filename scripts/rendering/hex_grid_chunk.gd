@@ -18,7 +18,7 @@ var _color: Color
 var _width: float
 
 
-## Sets the hexes to outline: those of [param grid] whose even-r offset lies in
+## Sets the hexes to outline: those of [param grid] whose offset lies in
 ## [param offset_rect] (clipped to the grid), placed with [param layout]. Geometry is built
 ## lazily when drawn.
 func setup(grid: HexGrid, offset_rect: Rect2i, layout: HexLayout, color: Color, width: float) -> void:
@@ -28,7 +28,7 @@ func setup(grid: HexGrid, offset_rect: Rect2i, layout: HexLayout, color: Color, 
 	_color = color
 	_width = width
 	_segments.clear()
-	bounds = layout.offset_rect_bounds(_offset_rect)
+	bounds = layout.offset_rect_bounds(_offset_rect, grid.offset_type)
 	queue_redraw()
 
 

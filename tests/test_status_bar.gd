@@ -5,6 +5,7 @@ const StatusBarScene: PackedScene = preload("res://scenes/editor/status_bar.tscn
 
 func test_format_helpers() -> void:
 	assert_eq(StatusBar.format_hex(Vector2i(0, 1)), "(0, 1)  [col 1, row 1]")
+	assert_eq(StatusBar.format_hex(Vector2i(1, 0), HexCoordinates.OffsetType.EVEN_Q), "(1, 0)  [col 1, row 1]")
 	assert_eq(StatusBar.format_orientation(HexLayout.HexOrientation.POINTY_TOP), "pointy-top")
 	assert_eq(StatusBar.format_orientation(HexLayout.HexOrientation.FLAT_TOP), "flat-top")
 	assert_eq(StatusBar.format_zoom(0.254), "25%")
@@ -16,7 +17,7 @@ func test_fields_update() -> void:
 	add_child_autofree(bar)
 	bar.set_hover(Vector2i(3, -1), true)
 	bar.set_selection(0, Vector2i.ZERO)
-	bar.set_map_info(100, 80, HexLayout.HexOrientation.FLAT_TOP)
+	bar.set_map_info(HexGrid.new(100, 80), HexLayout.HexOrientation.FLAT_TOP)
 	bar.set_zoom(0.5)
 	var texts: PackedStringArray = bar.get_texts()
 	assert_string_contains(texts[0], "(3, -1)")
@@ -54,7 +55,7 @@ func test_longest_texts_fit_the_smallest_window() -> void:
 	add_child_autofree(viewport)
 	var bar: StatusBar = StatusBarScene.instantiate()
 	viewport.add_child(bar)
-	bar.set_map_info(1000, 1000, HexLayout.HexOrientation.POINTY_TOP)
+	bar.set_map_info(HexGrid.new(1000, 1000), HexLayout.HexOrientation.POINTY_TOP)
 	var hex: Vector2i = HexCoordinates.even_r_to_axial(Vector2i(100, 999))
 	bar.set_hover(hex, true)
 	bar.set_selection(1, hex)

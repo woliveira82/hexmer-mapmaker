@@ -59,7 +59,7 @@ var last_error: String = ""
 
 var _settings: Settings
 var _layout: HexLayout
-var _grid_size: Vector2i
+var _grid: HexGrid
 var _size: Vector2i
 var _origin: Vector2
 var _layers: Array[LayerSnapshot] = []
@@ -113,7 +113,7 @@ class CellSource:
 
 ## Returns the map-space rectangle covered by the map's hexes.
 static func map_bounds(map: MapData) -> Rect2:
-	return map.layout.offset_rect_bounds(Rect2i(0, 0, map.grid.width, map.grid.height))
+	return map.grid.bounds(map.layout)
 
 
 ## Returns the output image size for [param settings].
@@ -179,7 +179,7 @@ func prepare(map: MapData, registry: TerrainRegistry, settings: Settings) -> boo
 		return false
 	_settings = settings
 	_layout = HexLayout.new(map.layout.orientation, map.layout.hex_size, map.layout.origin)
-	_grid_size = Vector2i(map.grid.width, map.grid.height)
+	_grid = map.grid.duplicate()
 	_origin = Vector2.ONE * settings.margin - map_bounds(map).position * settings.scale
 	_layers.clear()
 	_sources.clear()
@@ -194,7 +194,7 @@ func prepare(map: MapData, registry: TerrainRegistry, settings: Settings) -> boo
 	if settings.show_annotations:
 		_annotations = AnnotationPainter.new()
 		_annotations.prepare(map, settings.scale, _origin)
-	_rows_per_strip = maxi(passes * _grid_size.y, 1)
+	_rows_per_strip = maxi(passes * _grid.height, 1)
 	_stamps.clear()
 	_build_masks(_layout, settings.scale)
 	_reach = _stamp_reach()
@@ -348,7 +348,7 @@ func _blend_layer(image: Image, top: int, codes: PackedInt32Array, object_pass: 
 		var definition: TerrainDefinition = source.definition
 		var placement: int = 0
 		if definition != null and (definition.random_flip or definition.random_rotation):
-			placement = definition.placement_index(HexCoordinates.even_r_to_axial(offset_hex))
+			placement = definition.placement_index(_grid.to_axial(offset_hex))
 		var key: int = code * 16 + placement
 		var stamp: Stamp = _stamps.get(key)
 		if stamp == null:
@@ -357,22 +357,27 @@ func _blend_layer(image: Image, top: int, codes: PackedInt32Array, object_pass: 
 		image.blend_rect(stamp.image, Rect2i(Vector2i.ZERO, stamp.image.get_size()), dst + stamp.offset))
 
 
-## Calls [param visit] with (grid index, top-left pixel of the hex box within the strip, even-r
+## Calls [param visit] with (grid index, top-left pixel of the hex box within the strip,
 ## offset coordinates) for every hex whose stamp can touch the strip of [param height] pixel
 ## rows from [param top]. Returns false if cancelled (checked after each row).
-## Even-r centres are linear along a row, so each row needs one conversion. A hex's pixel
-## doesn't depend on the strip, so strips join exactly.
+## Hex centres are linear along a row (plus a shift on odd columns for even-q), so each row
+## needs one conversion. A hex's pixel doesn't depend on the strip, so strips join exactly.
 func _each_hex(top: int, height: int, visit: Callable) -> bool:
 	var scale: float = _settings.scale
-	var step: Vector2 = (_layout.hex_to_pixel(Vector2i(1, 0)) - _layout.hex_to_pixel(Vector2i.ZERO)) * scale
+	var first_hex: Vector2 = _layout.hex_to_pixel(_grid.to_axial(Vector2i.ZERO))
+	var step: Vector2 = (_layout.hex_to_pixel(_grid.to_axial(Vector2i(1, 0))) - first_hex) * scale
 	var step_x: float = step.x
-	var step_y: float = step.y  # above 0 for flat-top, whose even-r rows slant down
-	var min_y: float = top - _reach
-	var max_y: float = top + height + _reach
-	for row: int in _grid_size.y:
-		var center: Vector2 = _origin + _layout.hex_to_pixel(HexCoordinates.even_r_to_axial(Vector2i(0, row))) * scale
+	var step_y: float = step.y  # above 0 for flat-top even-r, whose rows slant down
+	var odd_shift: float = 0.0
+	if _grid.offset_type == HexCoordinates.OffsetType.EVEN_Q:
+		odd_shift = step.y
+		step_y = 0.0
+	var min_y: float = top - _reach - absf(odd_shift)
+	var max_y: float = top + height + _reach + absf(odd_shift)
+	for row: int in _grid.height:
+		var center: Vector2 = _origin + _layout.hex_to_pixel(_grid.to_axial(Vector2i(0, row))) * scale
 		var first: int = 0
-		var last: int = _grid_size.x - 1
+		var last: int = _grid.width - 1
 		if step_y > 0.0:
 			first = maxi(first, ceili((min_y - center.y) / step_y))
 			last = mini(last, floori((max_y - center.y) / step_y))
@@ -381,8 +386,9 @@ func _each_hex(top: int, height: int, visit: Callable) -> bool:
 		var x: float = center.x - _box_center.x
 		var y: float = center.y - _box_center.y
 		for col: int in range(first, last + 1):
-			visit.call(row * _grid_size.x + col,
-				Vector2i(roundi(x + step_x * col), roundi(y + step_y * col) - top), Vector2i(col, row))
+			var hex_y: float = y + step_y * col + (odd_shift if (col & 1) == 1 else 0.0)
+			visit.call(row * _grid.width + col,
+				Vector2i(roundi(x + step_x * col), roundi(hex_y) - top), Vector2i(col, row))
 		if not _advance():
 			return false
 	return true

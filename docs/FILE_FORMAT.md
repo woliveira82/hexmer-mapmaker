@@ -10,6 +10,7 @@ Project files are UTF-8 JSON with the extension `.hexmer`. Written and read by
 | 2 | Optional `generation` object: settings of the last procedural generation applied. Version 1 files still load (no generation settings). |
 | 3 | Optional `sprite_packs` list: external sprite pack folders the map uses. Older files still load (no packs). |
 | 4 | Optional `layers[].annotations` list: labels and markers anchored to hexes. Older files still load (no annotations). |
+| 5 | `map.offset`: how columns and rows are laid out. New flat-top maps use `"even_q"` and are rectangular. Older files still load as `"even_r"`, with every hex where it was (so their flat-top maps stay slanted). |
 
 Files with a higher `format_version` than the app supports are refused with an error
 (never partially loaded). When the format changes, bump `FORMAT_VERSION`, keep reading
@@ -18,12 +19,13 @@ older versions, and add a row above.
 ## Example
 ```json
 {
-	"format_version": 4,
+	"format_version": 5,
 	"app": "Hexmer - Map Maker",
 	"map": {
 		"width": 4,
 		"height": 2,
 		"orientation": "pointy_top",
+		"offset": "even_r",
 		"hex_size": [32.0, 32.0],
 		"seed": "12345"
 	},
@@ -56,10 +58,11 @@ older versions, and add a row above.
 ## Fields
 | Key | Type | Required | Meaning |
 |---|---|---|---|
-| `format_version` | integer | yes | File format version (currently 4). |
+| `format_version` | integer | yes | File format version (currently 5). |
 | `app` | string | no | Writer name; informational only. |
-| `map.width`, `map.height` | integer 1–4096 | yes | Map size in even-r offset columns × rows (width × height ≤ 16 777 216). |
+| `map.width`, `map.height` | integer 1–4096 | yes | Map size in offset columns × rows (width × height ≤ 16 777 216). |
 | `map.orientation` | `"pointy_top"` \| `"flat_top"` | yes | Hex orientation. |
+| `map.offset` | `"even_r"` \| `"even_q"` | no (default `"even_r"`) | Offset coordinates of the map's columns and rows, see "Cell rows". `"even_q"` needs `"flat_top"`. |
 | `map.hex_size` | `[x, y]` positive numbers | yes | Hex centre-to-corner size in map units. |
 | `map.seed` | string (decimal integer) | no (default `"0"`) | Map seed. A string, because JSON numbers lose precision above 2^53; a plain integer number is also accepted. |
 | `metadata` | object | no | Free-form map metadata (`name`, `description`, …), kept as-is. |
@@ -79,7 +82,7 @@ older versions, and add a row above.
 Unknown extra keys are ignored.
 
 ## Cell rows
-Each layer has one string per even-r offset row (row 0 first). A row is a space-separated
+Each layer has one string per offset row (row 0 first). A row is a space-separated
 list of runs `count:terrain:variant`, left to right (column 0 first):
 - `count` ≥ 1 hexes in a row share the same content; the counts of a row must add up to
   exactly `map.width`.
@@ -89,8 +92,9 @@ list of runs `count:terrain:variant`, left to right (column 0 first):
 Example for width 4: `"2:1:0 1:0:0 1:2:2"` = two hexes of terrain 1 variant 0, one empty
 hex, one hex of terrain 2 variant 2.
 
-Even-r offset `(col, row)` converts to axial as `q = col - (row + (row & 1)) / 2` (integer division), `r = row`.
-Bounds are always even-r for now (flat-top maps included); see `docs/PROGRESS.md`.
+Offset `(col, row)` converts to axial `(q, r)` by `map.offset` (integer division):
+- `"even_r"` (even rows shifted right): `q = col - (row + (row & 1)) / 2`, `r = row`.
+- `"even_q"` (even columns shifted down): `q = col`, `r = row - (col + (col & 1)) / 2`.
 
 ## Annotations
 Each annotation is a label and/or marker on one hex; a layer has at most one per hex.

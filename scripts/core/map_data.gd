@@ -83,7 +83,7 @@ func layer_index(id: int) -> int:
 
 ## Creates a layer at [param index] (-1 = top) and returns it.
 func add_layer(layer_name: String, index: int = -1) -> MapLayer:
-	var layer := MapLayer.new(_next_layer_id, layer_name, grid.width, grid.height)
+	var layer := MapLayer.new(_next_layer_id, layer_name, grid)
 	_next_layer_id += 1
 	insert_layer(layer, index)
 	return layer

@@ -324,3 +324,24 @@ func test_strip_writer_with_incompressible_images() -> void:
 		assert_eq(writer.finish(), OK)
 		var loaded := Image.load_from_file(PNG_PATH)
 		assert_true(loaded != null and loaded.get_data() == bytes, "%d rows" % height)
+
+
+# --- Even-q (flat-top) grids ----------------------------------------------------------------
+
+func test_even_q_hexes_are_drawn_where_the_layout_puts_them() -> void:
+	var grid := HexGrid.new(9, 8, HexCoordinates.OffsetType.EVEN_Q)
+	var map := MapData.new(grid, HexLayout.new(HexLayout.HexOrientation.FLAT_TOP, Vector2(10, 10)))
+	var id: int = map.add_layer("Base").id
+	for hex: Vector2i in grid.cells():
+		map.set_cell(id, hex, MapCell.new(&"red" if (grid.index_of(hex) * 7) % 3 == 0 else &"blue"))
+	var settings := _settings(1.7)
+	var expected: Image = MapImageRenderer.new().render(map, _registry, settings)
+	for hex: Vector2i in grid.cells():
+		var color: Color = RED if map.get_cell(id, hex).terrain_id == &"red" else BLUE
+		_assert_color(_color_at(expected, map, settings, map.layout.hex_to_pixel(hex)), color, str(hex))
+	var renderer := MapImageRenderer.new()
+	renderer.strip_pixels = expected.get_width() * 7
+	assert_eq(renderer.export_png(map, _registry, settings, PNG_PATH), "")
+	var loaded := Image.load_from_file(PNG_PATH)
+	loaded.convert(Image.FORMAT_RGBA8)
+	assert_true(loaded.get_data() == expected.get_data(), "strips join")

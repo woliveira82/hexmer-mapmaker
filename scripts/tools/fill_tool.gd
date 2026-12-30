@@ -49,14 +49,13 @@ static func region(map: MapData, layer_id: int, start: Vector2i, limit: HexSelec
 		for col: int in range(left, right + 1):
 			blocked[row_start + col] = 1
 			result.append(row_start + col)
-		# Even-r: even rows touch columns c and c+1 in the rows above and below; odd rows c-1 and c.
-		var shift: int = 0 if (row & 1) == 0 else -1
 		for next_row: int in [row - 1, row + 1]:
 			if next_row < 0 or next_row >= height:
 				continue
 			var next_start: int = next_row * width
 			var in_run: bool = false
-			for col: int in range(maxi(left + shift, 0), mini(right + shift + 1, width - 1) + 1):
+			var touched: Vector2i = _touched_columns(map.grid.offset_type, row, next_row, left, right)
+			for col: int in range(maxi(touched.x, 0), mini(touched.y, width - 1) + 1):
 				var index: int = next_start + col
 				if blocked[index] == 0 and codes[index] >> MapCell.VARIANT_BITS == target:
 					if not in_run:
@@ -65,6 +64,20 @@ static func region(map: MapData, layer_id: int, start: Vector2i, limit: HexSelec
 				else:
 					in_run = false
 	return result
+
+
+## Returns the first and last column of [param next_row] (the row above or below) that touch
+## the run of columns [param left] to [param right] in [param row]; every column between does.
+static func _touched_columns(
+		offset_type: HexCoordinates.OffsetType, row: int, next_row: int, left: int, right: int) -> Vector2i:
+	if offset_type == HexCoordinates.OffsetType.EVEN_Q:
+		# Every hex touches its own column; in the row above, odd columns also touch both
+		# neighbouring columns, and in the row below, even ones do.
+		var reaching: int = 1 if next_row < row else 0
+		return Vector2i(left - int((left & 1) == reaching), right + int((right & 1) == reaching))
+	# Even rows touch columns c and c + 1 in the rows above and below; odd rows c - 1 and c.
+	var shift: int = 0 if (row & 1) == 0 else -1
+	return Vector2i(left + shift, right + shift + 1)
 
 
 ## Returns a command that fills the region around [param start] (see [method region]) with

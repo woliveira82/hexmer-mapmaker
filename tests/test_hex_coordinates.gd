@@ -81,3 +81,26 @@ func test_even_r_round_trip() -> void:
 			var offset := Vector2i(col, row)
 			var axial: Vector2i = HexCoordinates.even_r_to_axial(offset)
 			assert_eq(HexCoordinates.axial_to_even_r(axial), offset)
+
+
+# --- Even-q offset --------------------------------------------------------------------------
+
+func test_even_q_known_values_and_round_trip() -> void:
+	# Even columns are shoved down: (1, 0) sits half a hex above (0, 0) and (2, 0).
+	assert_eq(HexCoordinates.even_q_to_axial(Vector2i(0, 0)), Vector2i(0, 0))
+	assert_eq(HexCoordinates.even_q_to_axial(Vector2i(1, 0)), Vector2i(1, -1))
+	assert_eq(HexCoordinates.even_q_to_axial(Vector2i(2, 0)), Vector2i(2, -1))
+	assert_eq(HexCoordinates.even_q_to_axial(Vector2i(3, 5)), Vector2i(3, 3))
+	for col: int in range(-5, 6):
+		for row: int in range(-5, 6):
+			var offset := Vector2i(col, row)
+			for type: HexCoordinates.OffsetType in HexCoordinates.OffsetType.values():
+				assert_eq(HexCoordinates.axial_to_offset(HexCoordinates.offset_to_axial(offset, type), type), offset)
+
+
+func test_even_q_columns_zigzag_on_flat_top() -> void:
+	var layout := HexLayout.new(HexLayout.HexOrientation.FLAT_TOP, Vector2(10, 10))
+	var half: float = HexLayout.SQRT3 * 5.0
+	for col: int in 6:
+		var center: Vector2 = layout.hex_to_pixel(HexCoordinates.even_q_to_axial(Vector2i(col, 0)))
+		assert_almost_eq(center, Vector2(col * 15.0, 0.0 if col % 2 == 0 else -half), Vector2(0.001, 0.001))

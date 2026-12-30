@@ -36,6 +36,7 @@ var _loaded_sources: Array[String] = []
 @onready var _settings_panel: MapSettingsPanel = $UI/RightColumn/MapSettingsPanel
 @onready var _layer_panel: LayerPanel = $UI/RightColumn/LayerPanel
 @onready var _palette: TerrainPalette = $UI/TerrainPalette
+@onready var _right_column: Control = $UI/RightColumn
 @onready var _top_bar: TopBar = $UI/TopBar
 @onready var _files: ProjectFiles = $ProjectFiles
 @onready var _export_dialog: ExportDialog = $ExportDialog
@@ -64,8 +65,8 @@ func _ready() -> void:
 	_settings_panel.settings_applied.connect(_on_settings_applied)
 	_settings_panel.set_settings(map_width, map_height, orientation, hex_size)
 	_connect_palette()
-	_status_bar.resized.connect(_fit_palette)
-	_fit_palette()
+	_status_bar.resized.connect(_fit_side_panels)
+	_fit_side_panels()
 	_connect_layer_panel()
 	_connect_files()
 	_show_map()
@@ -219,10 +220,11 @@ func _show_map() -> void:
 	_refresh_layers()
 
 
-## Ends the terrain palette just above the status bar, so its list scrolls instead of running
-## off the bottom of the window.
-func _fit_palette() -> void:
-	_palette.offset_bottom = -(_status_bar.size.y + PANEL_GAP)
+## Ends the side panels just above the status bar, so their lists scroll instead of running
+## over it.
+func _fit_side_panels() -> void:
+	for panel: Control in [_palette, _right_column]:
+		panel.offset_bottom = -(_status_bar.size.y + PANEL_GAP)
 
 
 func _connect_palette() -> void:

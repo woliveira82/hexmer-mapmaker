@@ -47,8 +47,10 @@ theme_override_font_sizes/font_size = 12
 text = "Lock"
 
 [node name="Scroll" type="ScrollContainer" parent="Margin/Rows"]
-custom_minimum_size = Vector2(0, 200)
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 100)
 layout_mode = 2
+size_flags_vertical = 3
 horizontal_scroll_mode = 0
 
 [node name="LayerRows" type="VBoxContainer" parent="Margin/Rows/Scroll"]

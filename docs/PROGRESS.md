@@ -471,6 +471,10 @@
   - Checked with a separate decoder (Python zlib) up to 427 megapixels, which took 40 s.
 - [ ] Step 3d manual check (Windows): export a large map above 16384 px and open it in an image
   viewer; cancel one.
+- [x] Fix: the layer panel overlapped the status bar (worst on wide windows), 382 tests green.
+  The right column is now anchored above the status bar like the terrain palette
+  (`Main._fit_side_panels()`); the layer list takes the remaining height, scrolls, and scrolls
+  to the active layer when that changes.
 
 ## Known issues
 - Annotations can't be dragged to

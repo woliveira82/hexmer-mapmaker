@@ -101,3 +101,42 @@ func test_blank_name_is_restored() -> void:
 	edit.text_submitted.emit(edit.text)
 	assert_signal_not_emitted(_panel, "rename_requested")
 	assert_eq(edit.text, "Terrain details")
+
+
+# --- In the main scene ----------------------------------------------------------------------
+
+func test_panel_stays_above_the_status_bar_and_scrolls() -> void:
+	var main: Node2D = load("res://scenes/main/main.tscn").instantiate()
+	main.set("map_width", 8)
+	main.set("map_height", 6)
+	main.set("sprite_pack_list_path", "user://test_layer_panel_packs.json")
+	# A viewport of its own, so the UI can be laid out at any size.
+	var viewport := SubViewport.new()
+	add_child_autofree(viewport)
+	viewport.add_child(main)
+	var panel: LayerPanel = main.get_node("UI/RightColumn/LayerPanel")
+	var status_bar: Control = main.get_node("UI/StatusBar")
+	var palette: Control = main.get_node("UI/TerrainPalette")
+	var controller: EditorController = main.get("_controller")
+	for i: int in 20:
+		controller.map.add_layer("Extra %d" % i)
+	for size: Vector2i in [Vector2i(1152, 648), Vector2i(1536, 648), Vector2i(2304, 648), Vector2i(1152, 1000)]:
+		viewport.size = size
+		await wait_process_frames(3)
+		assert_eq(panel.get_global_rect().end.y, palette.get_global_rect().end.y, "ends where the palette does at %s" % size)
+		assert_lt(panel.get_global_rect().end.y, status_bar.get_global_rect().position.y, "above the status bar at %s" % size)
+	var scroll: ScrollContainer = panel.get_node("%Scroll")
+	assert_true(scroll.get_v_scroll_bar().visible, "the layer list scrolls")
+
+
+func test_scrolls_to_the_active_layer_only_when_it_changes() -> void:
+	for i: int in 20:
+		_map.add_layer("Extra %d" % i)
+	_panel.set_layers(_map.get_layers(), _id(0))
+	await wait_process_frames(3)
+	var scroll: ScrollContainer = _panel.get_node("%Scroll")
+	assert_gt(scroll.scroll_vertical, 0, "the bottom layer is scrolled into view")
+	scroll.scroll_vertical = 0
+	_panel.set_layers(_map.get_layers(), _id(0))
+	await wait_process_frames(3)
+	assert_eq(scroll.scroll_vertical, 0, "rebuilding the rows keeps the scroll position")

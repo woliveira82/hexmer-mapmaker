@@ -2,7 +2,7 @@ class_name LayerPanel
 extends PanelContainer
 ## Layer list: the map's layers top first, each with a visibility toggle, its name (click
 ## to make it active, double-click to rename) and a lock toggle; plus a name field and
-## Add/Delete/Up/Down buttons. Emits requests; the main scene applies them to the
+## Add/Delete/Up/Down buttons. The list takes the panel's remaining height and scrolls. Emits requests; the main scene applies them to the
 ## [EditorController] and calls [method set_layers] back when the layers change.
 
 ## Emitted when the user clicks a layer to make it active.
@@ -29,7 +29,10 @@ var _layer_names: Dictionary[int, String] = {}
 var _name_buttons: Dictionary[int, Button] = {}
 var _active_layer_id: int = -1
 var _name_group := ButtonGroup.new()
+## Active layer (ID, stack index) last scrolled into view.
+var _scrolled_to := Vector2i(-1, -1)
 
+@onready var _scroll: ScrollContainer = %Scroll
 @onready var _rows: VBoxContainer = %LayerRows
 @onready var _name_edit: LineEdit = %NameEdit
 @onready var _add_button: Button = %AddButton
@@ -81,6 +84,7 @@ func set_active_layer(layer_id: int) -> void:
 		_name_buttons[id].set_pressed_no_signal(id == layer_id)
 	_name_edit.editable = _layer_names.has(layer_id)
 	_update_buttons()
+	_scroll_to_active()
 
 
 ## Returns the layer IDs in display order (top first).
@@ -117,6 +121,19 @@ func begin_rename() -> void:
 		return
 	_name_edit.grab_focus()
 	_name_edit.select_all()
+
+
+## Scrolls the active layer into view when another layer became active or it was moved, but
+## not when the rows were only rebuilt (e.g. after hiding a layer).
+func _scroll_to_active() -> void:
+	var target := Vector2i(_active_layer_id, _layer_ids.find(_active_layer_id))
+	if target == _scrolled_to or not is_inside_tree():
+		return
+	_scrolled_to = target
+	# New rows get their place when the containers are laid out, at the end of the frame.
+	await get_tree().process_frame
+	if _name_buttons.has(_active_layer_id):
+		_scroll.ensure_control_visible(_name_buttons[_active_layer_id])
 
 
 func _make_row(layer: MapLayer) -> HBoxContainer:

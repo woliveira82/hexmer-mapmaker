@@ -5,7 +5,7 @@ class_name MapSerializer
 ## IDs are kept as-is (the renderer shows a placeholder for them).
 
 ## Current file format version. Files with a higher version are refused.
-const FORMAT_VERSION: int = 4
+const FORMAT_VERSION: int = 5
 ## Project file extension (without the dot).
 const FILE_EXTENSION: String = "hexmer"
 const APP_NAME: String = "Hexmer - Map Maker"
@@ -18,6 +18,10 @@ const MAX_CELLS: int = 16_777_216
 const ORIENTATION_NAMES: Dictionary[HexLayout.HexOrientation, String] = {
 	HexLayout.HexOrientation.POINTY_TOP: "pointy_top",
 	HexLayout.HexOrientation.FLAT_TOP: "flat_top",
+}
+const OFFSET_NAMES: Dictionary[HexCoordinates.OffsetType, String] = {
+	HexCoordinates.OffsetType.EVEN_R: "even_r",
+	HexCoordinates.OffsetType.EVEN_Q: "even_q",
 }
 
 
@@ -56,7 +60,7 @@ static func to_dict(map: MapData, editor_state: Dictionary = {}, project_dir: St
 			"rows": _encode_rows(layer, map.grid, terrain_ids, file_indexes),
 		}
 		if layer.annotation_count() > 0:
-			entry["annotations"] = _encode_annotations(layer)
+			entry["annotations"] = _encode_annotations(layer, map.grid)
 		layers.append(entry)
 	var sources: Array[String] = map.terrain_sources.duplicate()
 	var packs: Array[String] = []
@@ -69,6 +73,7 @@ static func to_dict(map: MapData, editor_state: Dictionary = {}, project_dir: St
 			"width": map.grid.width,
 			"height": map.grid.height,
 			"orientation": ORIENTATION_NAMES[map.layout.orientation],
+			"offset": OFFSET_NAMES[map.grid.offset_type],
 			"hex_size": [map.layout.hex_size.x, map.layout.hex_size.y],
 			"seed": str(map.map_seed),
 		},
@@ -164,6 +169,7 @@ static func _read_map(root: Dictionary, project_dir: String, errors: PackedStrin
 	if errors.is_empty() and width * height > MAX_CELLS:
 		errors.append("Map is too large: %d × %d hexes (at most %d)." % [width, height, MAX_CELLS])
 	var orientation: HexLayout.HexOrientation = _read_orientation(section, errors)
+	var offset_type: HexCoordinates.OffsetType = _read_offset_type(section, orientation, errors)
 	var hex_size: Vector2 = _read_hex_size(section, errors)
 	var map_seed: int = _read_seed(section, errors)
 	var metadata: Dictionary = _dict(root, "metadata", errors, false)
@@ -183,7 +189,7 @@ static func _read_map(root: Dictionary, project_dir: String, errors: PackedStrin
 			errors.append("\"terrains\" has an empty or duplicate ID at position %d." % i)
 			return null
 
-	var grid := HexGrid.new(width, height)
+	var grid := HexGrid.new(width, height, offset_type)
 	var map := MapData.new(grid, HexLayout.new(orientation, hex_size))
 	map.map_seed = map_seed
 	map.metadata = metadata
@@ -202,6 +208,20 @@ static func _read_orientation(section: Dictionary, errors: PackedStringArray) ->
 			return orientation
 	errors.append("\"map.orientation\" must be one of %s." % ", ".join(PackedStringArray(ORIENTATION_NAMES.values())))
 	return HexLayout.HexOrientation.POINTY_TOP
+
+
+## Files from before format 5 don't say: all their maps are even-r, flat-top ones included.
+static func _read_offset_type(
+		section: Dictionary, orientation: HexLayout.HexOrientation,
+		errors: PackedStringArray) -> HexCoordinates.OffsetType:
+	var value: Variant = section.get("offset", OFFSET_NAMES[HexCoordinates.OffsetType.EVEN_R])
+	for type: HexCoordinates.OffsetType in OFFSET_NAMES:
+		if value is String and value == OFFSET_NAMES[type]:
+			if type != HexCoordinates.OffsetType.EVEN_R and type != HexLayout.offset_type_for(orientation):
+				errors.append("\"map.offset\" %s doesn't fit \"map.orientation\" %s." % [value, ORIENTATION_NAMES[orientation]])
+			return type
+	errors.append("\"map.offset\" must be one of %s." % ", ".join(PackedStringArray(OFFSET_NAMES.values())))
+	return HexCoordinates.OffsetType.EVEN_R
 
 
 static func _read_hex_size(section: Dictionary, errors: PackedStringArray) -> Vector2:
@@ -260,7 +280,7 @@ static func _read_layers(
 		var codes: PackedInt32Array = _decode_rows(entry.get("rows"), map.grid, code_bases, context, errors)
 		if not errors.is_empty():
 			return
-		var layer := MapLayer.new(id, layer_name, map.grid.width, map.grid.height)
+		var layer := MapLayer.new(id, layer_name, map.grid)
 		layer.visible = is_visible
 		layer.locked = is_locked
 		layer.set_all_codes(codes)
@@ -272,7 +292,7 @@ static func _read_layers(
 
 # --- Cell rows ------------------------------------------------------------------------------
 
-## Encodes a layer as one string per even-r row of run-length tokens "count:terrain:variant"
+## Encodes a layer as one string per row of run-length tokens "count:terrain:variant"
 ## (terrain 0 = empty; others index [param terrain_ids] from 1), registering new terrains.
 static func _encode_rows(
 		layer: MapLayer, grid: HexGrid, terrain_ids: Array[String],
@@ -369,12 +389,12 @@ static func _decode_rows(
 
 ## Returns the layer's annotations as JSON objects, sorted by row and column so the same map
 ## always gives the same output.
-static func _encode_annotations(layer: MapLayer) -> Array[Dictionary]:
+static func _encode_annotations(layer: MapLayer, grid: HexGrid) -> Array[Dictionary]:
 	var annotations: Dictionary[Vector2i, MapAnnotation] = layer.get_annotations()
 	var hexes: Array[Vector2i] = annotations.keys()
 	hexes.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		var oa: Vector2i = HexCoordinates.axial_to_even_r(a)
-		var ob: Vector2i = HexCoordinates.axial_to_even_r(b)
+		var oa: Vector2i = grid.to_offset(a)
+		var ob: Vector2i = grid.to_offset(b)
 		return oa.y < ob.y or (oa.y == ob.y and oa.x < ob.x))
 	var result: Array[Dictionary] = []
 	for hex: Vector2i in hexes:

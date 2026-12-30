@@ -2,7 +2,7 @@
 // palette. See LowDetailTerrain (low_detail_terrain.gd), which sets the uniforms.
 shader_type canvas_item;
 
-// The layer's cell codes, one texel per hex at (col, row) in even-r offset order. Each
+// The layer's cell codes, one texel per hex at offset (col, row). Each
 // RGBA8 texel holds a little-endian int32 code (MapCell.encode): R, G = variant, B + A * 256
 // = interned terrain index (0 = empty).
 uniform sampler2D codes : filter_nearest, repeat_disable;
@@ -13,6 +13,8 @@ uniform vec2 to_hex_x;
 uniform vec2 to_hex_y;
 uniform vec2 to_hex_origin;
 uniform ivec2 grid_size;
+// Offset type of the map: even-q if true, else even-r (HexCoordinates.OffsetType).
+uniform bool even_q;
 
 varying vec2 map_position;
 
@@ -33,9 +35,15 @@ void fragment() {
 	}
 	int q = int(rounded.x);
 	int r = int(rounded.y);
-	// Axial to even-r offset, as HexCoordinates.axial_to_even_r().
+	// Axial to offset, as HexCoordinates.axial_to_offset(). Negative rows (even-r) or columns
+	// (even-q) are off the map; skipping them keeps the division exact.
+	int col = q;
 	int row = r;
-	int col = row >= 0 ? q + (row + (row & 1)) / 2 : -1;
+	if (even_q) {
+		row = col >= 0 ? r + (col + (col & 1)) / 2 : -1;
+	} else {
+		col = row >= 0 ? q + (row + (row & 1)) / 2 : -1;
+	}
 	if (col < 0 || row < 0 || col >= grid_size.x || row >= grid_size.y) {
 		COLOR = vec4(0.0);
 	} else {

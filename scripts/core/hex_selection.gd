@@ -1,5 +1,5 @@
 class_name HexSelection
-## The selected hexes of a [code]width × height[/code] even-r map, with set operations and
+## The selected hexes of a [code]width × height[/code] map ([HexGrid]), with set operations and
 ## outline geometry. Stored as one byte per hex indexed like [method HexGrid.index_of], plus
 ## per-row counts, so large rectangles are cheap to select, outline and query. Pure data:
 ## no nodes; hexes outside the bounds are ignored.
@@ -11,33 +11,41 @@ const HEX_EDGES: int = 6
 
 var width: int
 var height: int
+var offset_type: HexCoordinates.OffsetType
 
 var _mask := PackedByteArray()
 var _row_counts := PackedInt32Array()
 var _count: int = 0
 
 
-func _init(p_width: int, p_height: int) -> void:
+func _init(
+		p_width: int, p_height: int,
+		p_offset_type: HexCoordinates.OffsetType = HexCoordinates.OffsetType.EVEN_R) -> void:
 	width = p_width
 	height = p_height
+	offset_type = p_offset_type
 	_mask.resize(width * height)
 	_row_counts.resize(height)
 
 
-## Returns the even-r offset rectangle (inclusive of both corners) spanned by axial hexes
-## [param a] and [param b], in either order. Not clipped to any map.
-static func offset_rect_between(a: Vector2i, b: Vector2i) -> Rect2i:
-	var oa: Vector2i = HexCoordinates.axial_to_even_r(a)
-	var ob: Vector2i = HexCoordinates.axial_to_even_r(b)
+## Returns the rectangle in offset coordinates of [param type] (inclusive of both corners)
+## spanned by axial hexes [param a] and [param b], in either order. Not clipped to any map.
+static func offset_rect_between(
+		a: Vector2i, b: Vector2i,
+		type: HexCoordinates.OffsetType = HexCoordinates.OffsetType.EVEN_R) -> Rect2i:
+	var oa: Vector2i = HexCoordinates.axial_to_offset(a, type)
+	var ob: Vector2i = HexCoordinates.axial_to_offset(b, type)
 	var top_left := Vector2i(mini(oa.x, ob.x), mini(oa.y, ob.y))
 	var bottom_right := Vector2i(maxi(oa.x, ob.x), maxi(oa.y, ob.y))
 	return Rect2i(top_left, bottom_right - top_left + Vector2i.ONE)
 
 
-## Returns the outline of the hexes whose even-r offset lies in [param rect] as segment
+## Returns the outline of the hexes whose offset of [param type] lies in [param rect] as segment
 ## pairs (for draw_multiline). Only the rectangle's border hexes are visited, so this stays
 ## cheap for large rectangles. Used for drag previews.
-static func offset_rect_outline(rect: Rect2i, layout: HexLayout) -> PackedVector2Array:
+static func offset_rect_outline(
+		rect: Rect2i, layout: HexLayout,
+		type: HexCoordinates.OffsetType = HexCoordinates.OffsetType.EVEN_R) -> PackedVector2Array:
 	var segments := PackedVector2Array()
 	if not rect.has_area():
 		return segments
@@ -46,9 +54,9 @@ static func offset_rect_outline(rect: Rect2i, layout: HexLayout) -> PackedVector
 		var whole_row: bool = row == rect.position.y or row == rect.end.y - 1
 		var step: int = 1 if whole_row else maxi(rect.size.x - 1, 1)
 		for col: int in range(rect.position.x, rect.end.x, step):
-			var hex: Vector2i = HexCoordinates.even_r_to_axial(Vector2i(col, row))
+			var hex: Vector2i = HexCoordinates.offset_to_axial(Vector2i(col, row), type)
 			for i: int in HEX_EDGES:
-				if not rect.has_point(HexCoordinates.axial_to_even_r(hex + geometry.neighbours[i])):
+				if not rect.has_point(HexCoordinates.axial_to_offset(hex + geometry.neighbours[i], type)):
 					geometry.append_edge(segments, hex, i)
 	return segments
 
@@ -89,7 +97,7 @@ func hexes() -> Array[Vector2i]:
 			continue
 		for col: int in width:
 			if _mask[row * width + col] != 0:
-				result.append(HexCoordinates.even_r_to_axial(Vector2i(col, row)))
+				result.append(HexCoordinates.offset_to_axial(Vector2i(col, row), offset_type))
 	return result
 
 
@@ -100,7 +108,7 @@ func first() -> Vector2i:
 			continue
 		for col: int in width:
 			if _mask[row * width + col] != 0:
-				return HexCoordinates.even_r_to_axial(Vector2i(col, row))
+				return HexCoordinates.offset_to_axial(Vector2i(col, row), offset_type)
 	return Vector2i.ZERO
 
 
@@ -135,7 +143,7 @@ func apply(new_hexes: Array[Vector2i], mode: Mode) -> bool:
 	return _mask != before
 
 
-## Combines the hexes whose even-r offset lies in [param rect] (clipped to the bounds) with
+## Combines the hexes whose offset lies in [param rect] (clipped to the bounds) with
 ## the selection according to [param mode]. Returns true if the selection changed.
 func apply_offset_rect(rect: Rect2i, mode: Mode) -> bool:
 	var before: PackedByteArray = _mask.duplicate()
@@ -172,7 +180,7 @@ func outline(layout: HexLayout) -> PackedVector2Array:
 		for col: int in range(0, width, step):
 			if _mask[row * width + col] == 0:
 				continue
-			var hex: Vector2i = HexCoordinates.even_r_to_axial(Vector2i(col, row))
+			var hex: Vector2i = HexCoordinates.offset_to_axial(Vector2i(col, row), offset_type)
 			for i: int in HEX_EDGES:
 				if not has(hex + geometry.neighbours[i]):
 					geometry.append_edge(segments, hex, i)
@@ -191,7 +199,7 @@ func _set_index(index: int, value: int) -> void:
 
 
 func _index_of(hex: Vector2i) -> int:
-	var offset: Vector2i = HexCoordinates.axial_to_even_r(hex)
+	var offset: Vector2i = HexCoordinates.axial_to_offset(hex, offset_type)
 	if offset.x < 0 or offset.x >= width or offset.y < 0 or offset.y >= height:
 		return -1
 	return offset.y * width + offset.x

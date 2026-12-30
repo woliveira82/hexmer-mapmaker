@@ -1,6 +1,6 @@
 class_name MapLayer
 ## One map layer: its display state and its cell content, stored densely as one
-## [MapCell] code per hex (see [method MapCell.encode]) indexed by even-r offset
+## [MapCell] code per hex (see [method MapCell.encode]) indexed by offset coordinates
 ## ([code]row * width + col[/code], as [method HexGrid.index_of] returns).
 ## Locking is editor policy: tools must check [member locked]; the layer itself does not.
 ## A layer also holds its annotations ([MapAnnotation]), at most one per hex.
@@ -13,17 +13,19 @@ var locked: bool = false
 
 var _width: int
 var _height: int
+var _offset_type: HexCoordinates.OffsetType
 var _codes := PackedInt32Array()
 var _count: int = 0
 var _annotations: Dictionary[Vector2i, MapAnnotation] = {}
 
 
-func _init(p_id: int, p_name: String, width: int, height: int) -> void:
+func _init(p_id: int, p_name: String, grid: HexGrid) -> void:
 	id = p_id
 	name = p_name
-	_width = width
-	_height = height
-	_codes.resize(width * height)
+	_width = grid.width
+	_height = grid.height
+	_offset_type = grid.offset_type
+	_codes.resize(grid.cell_count())
 
 
 ## Returns the cell at [param hex], or null if it is empty or off the layer.
@@ -141,7 +143,7 @@ func _write(index: int, code: int) -> void:
 
 
 func _index_of(hex: Vector2i) -> int:
-	var offset: Vector2i = HexCoordinates.axial_to_even_r(hex)
+	var offset: Vector2i = HexCoordinates.axial_to_offset(hex, _offset_type)
 	if offset.x < 0 or offset.x >= _width or offset.y < 0 or offset.y >= _height:
 		return -1
 	return offset.y * _width + offset.x
@@ -149,4 +151,4 @@ func _index_of(hex: Vector2i) -> int:
 
 @warning_ignore("integer_division")
 func _hex_at(index: int) -> Vector2i:
-	return HexCoordinates.even_r_to_axial(Vector2i(index % _width, index / _width))
+	return HexCoordinates.offset_to_axial(Vector2i(index % _width, index / _width), _offset_type)

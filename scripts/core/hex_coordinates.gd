@@ -3,7 +3,12 @@ class_name HexCoordinates
 ##
 ## Axial (q, r) stored as Vector2i(q, r) is the primary logical system.
 ## Cube (q, r, s) with s = -q - r is used for rounding, distance and lines.
-## Offset coordinates use the even-r layout, stored as Vector2i(col, row).
+## Offset coordinates (col, row), stored as Vector2i, number the hexes of a rectangular map;
+## [enum OffsetType] says which hexes are shifted.
+
+## EVEN_R: even rows are shoved right by half a hex (rectangular for pointy-top hexes).
+## EVEN_Q: even columns are shoved down by half a hex (rectangular for flat-top hexes).
+enum OffsetType { EVEN_R, EVEN_Q }
 
 ## The six axial neighbour offsets, in order. Index with [method neighbor].
 const DIRECTIONS: Array[Vector2i] = [
@@ -91,3 +96,25 @@ static func axial_to_even_r(hex: Vector2i) -> Vector2i:
 @warning_ignore("integer_division")
 static func even_r_to_axial(offset: Vector2i) -> Vector2i:
 	return Vector2i(offset.x - (offset.y + (offset.y & 1)) / 2, offset.y)
+
+
+## Converts axial (q, r) to even-q offset (col, row).
+@warning_ignore("integer_division")
+static func axial_to_even_q(hex: Vector2i) -> Vector2i:
+	return Vector2i(hex.x, hex.y + (hex.x + (hex.x & 1)) / 2)
+
+
+## Converts even-q offset (col, row) to axial (q, r).
+@warning_ignore("integer_division")
+static func even_q_to_axial(offset: Vector2i) -> Vector2i:
+	return Vector2i(offset.x, offset.y - (offset.x + (offset.x & 1)) / 2)
+
+
+## Converts axial (q, r) to (col, row) of [param type].
+static func axial_to_offset(hex: Vector2i, type: OffsetType) -> Vector2i:
+	return axial_to_even_q(hex) if type == OffsetType.EVEN_Q else axial_to_even_r(hex)
+
+
+## Converts (col, row) of [param type] to axial (q, r).
+static func offset_to_axial(offset: Vector2i, type: OffsetType) -> Vector2i:
+	return even_q_to_axial(offset) if type == OffsetType.EVEN_Q else even_r_to_axial(offset)

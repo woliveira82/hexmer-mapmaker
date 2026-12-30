@@ -72,18 +72,25 @@ func hexes_bounds(hexes: Array[Vector2i]) -> Rect2:
 	return Rect2(centers.position + corners.position, centers.size + corners.size)
 
 
-## Returns the map-space bounding box of the hexes whose even-r offset lies in [param rect]
-## (empty Rect2 if it has no area). Only the end columns of the first two and last two rows
-## can be extreme (rows alternate a half-hex shift), so at most 8 hexes are measured.
-func offset_rect_bounds(rect: Rect2i) -> Rect2:
+## Returns the offset type that makes maps of [param p_orientation] rectangular.
+static func offset_type_for(p_orientation: HexOrientation) -> HexCoordinates.OffsetType:
+	if p_orientation == HexOrientation.FLAT_TOP:
+		return HexCoordinates.OffsetType.EVEN_Q
+	return HexCoordinates.OffsetType.EVEN_R
+
+
+## Returns the map-space bounding box of the hexes whose offset of [param offset_type] lies
+## in [param rect] (empty Rect2 if it has no area). Only the first and last two rows and
+## columns can be extreme (one of the two alternates a half-hex shift), so at most 16 hexes
+## are measured.
+func offset_rect_bounds(rect: Rect2i, offset_type: HexCoordinates.OffsetType) -> Rect2:
 	var extremes: Array[Vector2i] = []
 	if rect.has_area():
-		var last_row: int = rect.end.y - 1
-		for row: int in [rect.position.y, rect.position.y + 1, last_row - 1, last_row]:
-			if row < rect.position.y or row > last_row:
-				continue
-			for col: int in [rect.position.x, rect.end.x - 1]:
-				extremes.append(HexCoordinates.even_r_to_axial(Vector2i(col, row)))
+		var last: Vector2i = rect.end - Vector2i.ONE
+		for row: int in [rect.position.y, rect.position.y + 1, last.y - 1, last.y]:
+			for col: int in [rect.position.x, rect.position.x + 1, last.x - 1, last.x]:
+				if rect.has_point(Vector2i(col, row)):
+					extremes.append(HexCoordinates.offset_to_axial(Vector2i(col, row), offset_type))
 	return hexes_bounds(extremes)
 
 

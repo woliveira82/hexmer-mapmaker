@@ -45,14 +45,14 @@ var _hexes: Array[Vector2i] = []
 var _offset_rect: Rect2i
 
 
-## Sets what to draw: the hexes of [param map] whose even-r offset lies in
+## Sets what to draw: the hexes of [param map] whose offset lies in
 ## [param offset_rect] (clipped to the map), resolved through [param registry].
 func setup(map: MapData, registry: TerrainRegistry, offset_rect: Rect2i) -> void:
 	_map = map
 	_registry = registry
 	_offset_rect = offset_rect.intersection(Rect2i(0, 0, map.grid.width, map.grid.height))
 	_hexes.clear()
-	bounds = map.layout.offset_rect_bounds(_offset_rect)
+	bounds = map.layout.offset_rect_bounds(_offset_rect, map.grid.offset_type)
 	queue_redraw()
 
 

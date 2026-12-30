@@ -13,6 +13,8 @@ extends Node2D
 
 ## Layout used to place the outlines. Set before showing anything.
 var layout: HexLayout
+## The map's offset type, for drag rectangles. Set along with [member layout].
+var offset_type: HexCoordinates.OffsetType = HexCoordinates.OffsetType.EVEN_R
 
 var _hover_hex: Vector2i
 var _show_hover: bool = false
@@ -35,10 +37,10 @@ func set_selection(selection: HexSelection) -> void:
 	queue_redraw()
 
 
-## Outlines the even-r offset [param rect] being dragged, or hides it when [param active]
+## Outlines the offset [param rect] being dragged, or hides it when [param active]
 ## is false. Subtracting drags use [member subtract_color].
 func set_preview(rect: Rect2i, mode: HexSelection.Mode, active: bool) -> void:
-	_preview_segments = HexSelection.offset_rect_outline(rect, layout) if active and layout != null else PackedVector2Array()
+	_preview_segments = HexSelection.offset_rect_outline(rect, layout, offset_type) if active and layout != null else PackedVector2Array()
 	_preview_color = subtract_color if mode == HexSelection.Mode.SUBTRACT else selected_color
 	queue_redraw()
 

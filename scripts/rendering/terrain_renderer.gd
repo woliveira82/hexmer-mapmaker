@@ -127,7 +127,7 @@ func _on_layer_content_changed(layer_id: int) -> void:
 
 
 func _chunk_key(hex: Vector2i) -> Vector2i:
-	var offset: Vector2i = HexCoordinates.axial_to_even_r(hex)
+	var offset: Vector2i = _map.grid.to_offset(hex)
 	return Vector2i(floori(float(offset.x) / chunk_size), floori(float(offset.y) / chunk_size))
 
 

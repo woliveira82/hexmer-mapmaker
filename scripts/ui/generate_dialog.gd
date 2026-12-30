@@ -337,7 +337,7 @@ func _keep_results(job: GenerationJob) -> void:
 
 
 func _show_preview(image: Image) -> void:
-	var map_size: Vector2 = _map.layout.offset_rect_bounds(Rect2i(0, 0, _map.grid.width, _map.grid.height)).size
+	var map_size: Vector2 = _map.grid.bounds(_map.layout).size
 	var fit: float = minf(PREVIEW_SIZE.x / map_size.x, PREVIEW_SIZE.y / map_size.y)
 	image.resize(maxi(roundi(map_size.x * fit), 1), maxi(roundi(map_size.y * fit), 1), Image.INTERPOLATE_NEAREST)
 	_preview_rect.texture = ImageTexture.create_from_image(image)

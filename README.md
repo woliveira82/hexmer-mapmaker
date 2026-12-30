@@ -79,7 +79,7 @@ colours and object placement; see
 
 ## Known limitations
 
-- Flat-top maps have a slanted outline instead of a rectangular one.
+- Flat-top maps saved by earlier versions keep their slanted outline; new ones are rectangular.
 - Exported images are limited to 65536 px per side. Many programs can't open images above
   16384 px per side, and very large exports take minutes (in the background).
 

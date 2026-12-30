@@ -28,10 +28,10 @@ func test_click_identifies_hex_in_status_bar() -> void:
 		var main := _make_main(orientation)
 		var controller: EditorController = main.get("_controller")
 		var status: StatusBar = main.get_node("UI/StatusBar")
-		for hex: Vector2i in [Vector2i(0, 0), Vector2i(10, 20), HexCoordinates.even_r_to_axial(Vector2i(99, 99))]:
+		for hex: Vector2i in [Vector2i(0, 0), Vector2i(10, 20), controller.map.grid.to_axial(Vector2i(99, 99))]:
 			controller.select_at(controller.layout.hex_to_pixel(hex))
 			assert_eq(controller.selection.first(), hex)
-			assert_string_contains(status.get_texts()[1], StatusBar.format_hex(hex))
+			assert_string_contains(status.get_texts()[1], StatusBar.format_hex(hex, controller.map.grid.offset_type))
 
 
 func test_settings_panel_rebuilds_map() -> void:
@@ -232,3 +232,22 @@ func test_fill_shortcut_and_palette() -> void:
 	palette.terrain_selected.emit(&"water")
 	assert_eq(controller.active_tool, EditorController.Tool.FILL, "picking a terrain keeps Fill")
 	assert_string_starts_with(palette.get_tool_button(EditorController.Tool.FILL).tooltip_text, "Fill (G)")
+
+
+func test_new_flat_top_maps_are_rectangular_and_old_ones_open_unchanged() -> void:
+	var main := _make_main(HexLayout.HexOrientation.FLAT_TOP)
+	var controller: EditorController = main.get("_controller")
+	assert_eq(controller.map.grid.offset_type, HexCoordinates.OffsetType.EVEN_Q)
+	# Dragging selects a rectangle of columns and rows, with a matching preview outline.
+	controller.select_rect(controller.map.grid.to_axial(Vector2i(2, 3)), controller.map.grid.to_axial(Vector2i(5, 4)), HexSelection.Mode.REPLACE)
+	assert_eq(controller.selection.size(), 8)
+	assert_eq((main.get_node("HexHighlight") as HexHighlight).offset_type, HexCoordinates.OffsetType.EVEN_Q)
+	var old := MapData.create_default(HexGrid.new(12, 9), HexLayout.new(HexLayout.HexOrientation.FLAT_TOP, Vector2(32, 32)))
+	main.call("open_map", old, "", {}, [] as Array[String])
+	assert_eq(controller.map.grid.offset_type, HexCoordinates.OffsetType.EVEN_R)
+	assert_eq((main.get_node("HexHighlight") as HexHighlight).offset_type, HexCoordinates.OffsetType.EVEN_R)
+	var corner: Vector2i = old.grid.to_axial(Vector2i(11, 8))
+	controller.select_at(controller.layout.hex_to_pixel(corner))
+	assert_string_contains((main.get_node("UI/StatusBar") as StatusBar).get_texts()[1], "[col 11, row 8]")
+	main.call("new_map")
+	assert_eq(controller.map.grid.offset_type, HexLayout.offset_type_for(controller.layout.orientation))

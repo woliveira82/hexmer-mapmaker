@@ -133,3 +133,30 @@ func test_fill_skips_locked_hidden_and_other_layers() -> void:
 	assert_eq(_map.get_layer(details).cell_count(), 0)
 	assert_true(FillTool.fill(_map, details, _at(0, 0), &"forest", 1, RandomNumberGenerator.new()).get_hexes().size() == 80,
 		"hidden is editor policy; the command itself only refuses locked layers")
+
+
+func test_even_q_region_matches_a_plain_flood_fill() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var grid := HexGrid.new(23, 17, HexCoordinates.OffsetType.EVEN_Q)
+	var map := MapData.new(grid, HexLayout.new(HexLayout.HexOrientation.FLAT_TOP, Vector2(10, 10)))
+	var layer_id: int = map.add_layer("Base").id
+	for round: int in 12:
+		var cells: Dictionary[Vector2i, MapCell] = {}
+		for hex: Vector2i in grid.cells():
+			cells[hex] = MapCell.new(&"water") if rng.randf() < 0.42 else null
+		map.set_cells(layer_id, cells)
+		var start: Vector2i = grid.hex_at(rng.randi_range(0, grid.cell_count() - 1))
+		var expected: Dictionary[int, bool] = {grid.index_of(start): true}
+		var queue: Array[Vector2i] = [start]
+		while not queue.is_empty():
+			for neighbor: Vector2i in HexCoordinates.neighbors(queue.pop_back()):
+				var index: int = grid.index_of(neighbor)
+				if index >= 0 and not expected.has(index) and (cells[neighbor] == null) == (cells[start] == null):
+					expected[index] = true
+					queue.append(neighbor)
+		var region: PackedInt32Array = FillTool.region(map, layer_id, start)
+		region.sort()
+		var wanted := PackedInt32Array(expected.keys())
+		wanted.sort()
+		assert_eq(region, wanted, "round %d" % round)

@@ -30,8 +30,9 @@ const LAND_PER_LAKE: float = 800.0
 const MAX_LAKE_SIZE: int = 6
 ## Water hexes with more than this share of land nearby are shallow, not ocean.
 const SHALLOW_LAND_SHARE: float = 0.08
-## Row spacing of a pointy-top hex grid relative to its column spacing.
-const ROW_SPACING: float = 0.8660254
+## Spacing of a hex grid's shifted lines (rows for even-r, columns for even-q) relative to the
+## spacing of hexes along them.
+const LINE_SPACING: float = 0.8660254
 ## Patch sizes, in hexes, of terrain mixes and forests.
 const PATCH_HEXES: float = 7.0
 const FOREST_HEXES: float = 9.0
@@ -59,6 +60,9 @@ class Job:
 	var rng := RandomNumberGenerator.new()
 	var result: GenerationResult
 	var count: int
+	## Map width and height in hex spacings.
+	var map_width: float
+	var map_height: float
 	## Noise-space position of each hex (x across the map from 0 to 1).
 	var positions := PackedVector2Array()
 	var is_land := PackedByteArray()
@@ -67,7 +71,7 @@ class Job:
 	func _init(
 			p_grid: HexGrid, p_settings: GenerationSettings, p_biomes: BiomeRegistry,
 			p_terrains: TerrainRegistry) -> void:
-		grid = HexGrid.new(p_grid.width, p_grid.height)
+		grid = p_grid.duplicate()
 		settings = p_settings.duplicate()
 		settings.clamp_values()
 		biomes = p_biomes
@@ -80,6 +84,9 @@ class Job:
 			_register_terrain(biome.forest_terrain, p_terrains)
 		rng.seed = settings.map_seed
 		count = grid.cell_count()
+		var is_even_q: bool = grid.offset_type == HexCoordinates.OffsetType.EVEN_Q
+		map_width = grid.width * (LINE_SPACING if is_even_q else 1.0)
+		map_height = grid.height * (1.0 if is_even_q else LINE_SPACING)
 
 	## Runs every pass and returns the result, or null if [param progress] was cancelled
 	## (checked between passes). Reports ratios from [param from] to [param to].
@@ -102,12 +109,23 @@ class Job:
 
 	func _compute_positions() -> void:
 		positions.resize(count)
+		if grid.offset_type == HexCoordinates.OffsetType.EVEN_Q:
+			_compute_even_q_positions()
+			return
 		var width: float = grid.width
 		var i: int = 0
 		for row: int in grid.height:
 			var shift: float = 0.5 * (row & 1)
 			for col: int in grid.width:
-				positions[i] = Vector2((col + shift) / width, row * ROW_SPACING / width)
+				positions[i] = Vector2((col + shift) / width, row * LINE_SPACING / width)
+				i += 1
+
+	func _compute_even_q_positions() -> void:
+		var i: int = 0
+		for row: int in grid.height:
+			for col: int in grid.width:
+				var shift: float = 0.0 if (col & 1) == 1 else 0.5
+				positions[i] = Vector2(col * LINE_SPACING / map_width, (row + shift) / map_width)
 				i += 1
 
 	## Continents (cones around random centres) plus fractal noise, then a land threshold
@@ -115,7 +133,7 @@ class Job:
 	func _generate_elevation() -> void:
 		var frequency: float = lerpf(10.0, 2.5, settings.smoothness)
 		var noise: FastNoiseLite = _noise(frequency, 5)
-		var aspect: float = grid.height * ROW_SPACING / grid.width
+		var aspect: float = map_height / map_width
 		var centers := PackedVector2Array()
 		var radii := PackedFloat32Array()
 		var land: float = clampf(settings.land_ratio, 0.05, 0.95)
@@ -198,7 +216,7 @@ class Job:
 		var all_biomes: Array[BiomeDefinition] = biomes.biomes()
 		for biome: BiomeDefinition in all_biomes:
 			result.biome_ids.append(biome.id)
-		var patch_noise: FastNoiseLite = _noise(grid.width / PATCH_HEXES, 2)
+		var patch_noise: FastNoiseLite = _noise(map_width / PATCH_HEXES, 2)
 		var biome_index: PackedByteArray = result.biome
 		var base: PackedInt32Array = result.base
 		var codes: Dictionary[StringName, int] = {}
@@ -349,7 +367,7 @@ class Job:
 	func _plant_forests() -> void:
 		if settings.forest_density <= 0.0:
 			return
-		var forest_noise: FastNoiseLite = _noise(grid.width / FOREST_HEXES, 3)
+		var forest_noise: FastNoiseLite = _noise(map_width / FOREST_HEXES, 3)
 		var all_biomes: Array[BiomeDefinition] = biomes.biomes()
 		var mountain_code: int = _code(MOUNTAINS)
 		var biome_codes: Array[int] = []

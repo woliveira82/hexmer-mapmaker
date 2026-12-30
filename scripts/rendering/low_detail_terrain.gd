@@ -190,12 +190,13 @@ func _make_view(layer: MapLayer) -> LayerView:
 	view.material.set_shader_parameter(&"to_hex_y", columns[1])
 	view.material.set_shader_parameter(&"to_hex_origin", columns[2])
 	view.material.set_shader_parameter(&"grid_size", Vector2i(_map.grid.width, _map.grid.height))
+	view.material.set_shader_parameter(&"even_q", _map.grid.offset_type == HexCoordinates.OffsetType.EVEN_Q)
 	view.material.set_shader_parameter(&"codes", view.codes)
 	view.material.set_shader_parameter(&"palette", _palette)
 	view.node = Node2D.new()
 	view.node.name = "Layer_%d" % layer.id
 	view.node.material = view.material
-	var bounds: Rect2 = _map.layout.offset_rect_bounds(Rect2i(0, 0, _map.grid.width, _map.grid.height))
+	var bounds: Rect2 = _map.grid.bounds(_map.layout)
 	var node: Node2D = view.node
 	node.draw.connect(func() -> void: node.draw_rect(bounds, Color.WHITE))
 	add_child(view.node)

@@ -276,3 +276,44 @@ func test_cancelled_job_returns_null() -> void:
 	var progress := JobProgress.new()
 	progress.cancel()
 	assert_null(MapGenerator.Job.new(HexGrid.new(5, 5), GenerationSettings.new(), _biomes, _terrains).run(progress))
+
+
+# --- Even-q (flat-top) grids ----------------------------------------------------------------
+
+func test_even_q_maps_generate_deterministically_with_connected_rivers() -> void:
+	var settings := GenerationSettings.new()
+	settings.map_seed = 12
+	settings.river_frequency = 1.0
+	settings.lake_frequency = 0.0
+	var grid := HexGrid.new(60, 45, HexCoordinates.OffsetType.EVEN_Q)
+	var result: GenerationResult = MapGenerator.generate(grid, settings, _biomes, _terrains)
+	var again: GenerationResult = MapGenerator.generate(grid, settings, _biomes, _terrains)
+	assert_eq(result.base, again.base)
+	assert_eq(result.details, again.details)
+	assert_almost_eq(float(result.land_count) / result.cell_count(), settings.land_ratio, 0.01)
+	assert_gt(result.river_count, 0)
+	# Rivers follow the grid's real neighbours: every river hex touches water, another river
+	# hex or a mountain (where rivers start but aren't drawn).
+	for index: int in result.cell_count():
+		if result.details[index] == MapCell.EMPTY:
+			continue
+		var connected: bool = false
+		for neighbor: Vector2i in HexCoordinates.neighbors(grid.hex_at(index)):
+			var other: int = grid.index_of(neighbor)
+			if other >= 0 and (result.details[other] != MapCell.EMPTY or MapCell.decode(result.base[other]).terrain_id in [
+					MapGenerator.OCEAN, MapGenerator.SHALLOW_WATER, MapGenerator.MOUNTAINS]):
+				connected = true
+		if not connected:
+			fail_test("river hex %s is isolated" % grid.hex_at(index))
+			return
+
+
+func test_even_q_noise_positions_match_the_hex_layout() -> void:
+	var grid := HexGrid.new(9, 6, HexCoordinates.OffsetType.EVEN_Q)
+	var job := MapGenerator.Job.new(grid, GenerationSettings.new(), _biomes, _terrains)
+	job.run()
+	var layout := HexLayout.new(HexLayout.HexOrientation.FLAT_TOP, Vector2.ONE)
+	var scale: float = HexLayout.SQRT3 * job.map_width  # map units per noise unit
+	for index: int in grid.cell_count():
+		var expected: Vector2 = (layout.hex_to_pixel(grid.hex_at(index)) - layout.hex_to_pixel(grid.hex_at(0))) / scale
+		assert_almost_eq(job.positions[index] - job.positions[0], expected, Vector2(0.0001, 0.0001))

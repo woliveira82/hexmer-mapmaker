@@ -356,3 +356,44 @@ func test_rejects_bad_annotations() -> void:
 		var data := _valid()
 		data["layers"][0]["annotations"] = case[0]
 		_assert_fails(data, case[1])
+
+
+# --- Offset type (format 5) -----------------------------------------------------------------
+
+func _flat_map(type: HexCoordinates.OffsetType) -> MapData:
+	var map := MapData.create_default(HexGrid.new(6, 5, type), HexLayout.new(HexLayout.HexOrientation.FLAT_TOP, Vector2(10, 10)))
+	var id: int = map.get_layers()[0].id
+	for col: int in 6:
+		map.set_cell(id, map.grid.to_axial(Vector2i(col, col % 5)), MapCell.new(&"water", col))
+	map.set_annotation(id, map.grid.to_axial(Vector2i(5, 0)), MapAnnotation.new("Corner"))
+	return map
+
+
+func test_offset_type_round_trips() -> void:
+	for type: HexCoordinates.OffsetType in HexCoordinates.OffsetType.values():
+		var map := _flat_map(type)
+		var loaded: MapSerializer.LoadResult = MapSerializer.from_json(MapSerializer.to_json(map))
+		assert_eq(loaded.error, "")
+		assert_eq(loaded.map.grid.offset_type, type)
+		var layer: MapLayer = loaded.map.get_layers()[0]
+		assert_eq(layer.used_hexes(), map.get_layers()[0].used_hexes(), "same hexes")
+		assert_eq(layer.get_annotation(map.grid.to_axial(Vector2i(5, 0))).text, "Corner")
+
+
+func test_older_flat_top_files_keep_their_hexes() -> void:
+	var map := _flat_map(HexCoordinates.OffsetType.EVEN_R)
+	var data: Dictionary = MapSerializer.to_dict(map)
+	data["format_version"] = 4
+	data["map"].erase("offset")
+	var loaded: MapSerializer.LoadResult = MapSerializer.from_dict(data)
+	assert_eq(loaded.error, "")
+	assert_eq(loaded.map.grid.offset_type, HexCoordinates.OffsetType.EVEN_R)
+	assert_eq(loaded.map.get_layers()[0].used_hexes(), map.get_layers()[0].used_hexes(), "nothing moves")
+
+
+func test_bad_offset_types_are_refused() -> void:
+	var data: Dictionary = MapSerializer.to_dict(_flat_map(HexCoordinates.OffsetType.EVEN_Q))
+	data["map"]["orientation"] = "pointy_top"
+	_assert_fails(data, "map.offset")
+	data["map"]["offset"] = "odd_r"
+	_assert_fails(data, "map.offset")

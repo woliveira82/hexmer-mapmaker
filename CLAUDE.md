@@ -31,8 +31,10 @@ Read it before starting any milestone. Current progress lives in `docs/PROGRESS.
 - Primary logical coordinates: **axial (q, r)**. Cube (q, r, s=-q-r) for distance/lines.
 - Support pointy-top and flat-top orientations via a layout object.
 - Cell keys: `Vector2i(q, r)`.
-- Rectangular map bounds use offset coordinates: **even-r** (pointy-top) for now; even-q
-  (flat-top) is planned. Keep offset conversion behind the layout object so it can be added.
+- Rectangular map bounds use offset coordinates: **even-r** (pointy-top) or **even-q**
+  (flat-top), chosen by `HexLayout.offset_type_for()` and stored in `HexGrid.offset_type`.
+  Convert through the map's grid (`to_offset()` / `to_axial()`), never by assuming even-r:
+  flat-top maps from before file format 5 are even-r.
 - Do not use TileMapLayer's square-grid logic to define map logic.
 
 ## Code style

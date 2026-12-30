@@ -1,6 +1,6 @@
 class_name GenerationPreview
 ## Renders layer cell codes into a small preview image: one pixel per hex (column, row in
-## even-r offset order), coloured with the top non-empty layer's terrain placeholder colour.
+## offset order), coloured with the top non-empty layer's terrain placeholder colour.
 ## Pure data in, [Image] out: works headless and is deterministic.
 
 ## Colour of empty hexes (no layer has content).

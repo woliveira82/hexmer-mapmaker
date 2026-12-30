@@ -13,8 +13,12 @@ extends RefCounted
 ## Work is split so it can run off the main thread: [method prepare] (main thread, fast)
 ## copies everything that touches the map, textures or fonts; [method render_prepared] and
 ## [method write_png] use only that copy and may run on a [Thread]. Meanwhile
-## [method progress], [method is_writing] and [method cancel] are safe from any thread.
+## [method progress] and [method cancel] are safe from any thread.
 ## [method render] and [method export_png] do both steps in one blocking call.
+##
+## [method write_png] renders and saves the image in horizontal strips ([PngStripWriter]), so
+## its memory use doesn't grow with the image. [method render] returns one [Image] and has
+## lower limits.
 
 
 ## Export options.
@@ -33,16 +37,23 @@ class Settings:
 	var show_annotations: bool = true
 
 
-## Largest output width or height.
-const MAX_SIDE: int = 16384
-## Largest output width × height (RGBA8: 512 MB).
-const MAX_PIXELS: int = 1 << 27
+## Largest PNG file: width or height, and width × height.
+const MAX_SIDE: int = 65536
+const MAX_PIXELS: int = 1 << 32
+## Largest image [method render] returns (RGBA8: 512 MB). Also a sensible size for files:
+## many programs can't open larger images.
+const MAX_IMAGE_SIDE: int = 16384
+const MAX_IMAGE_PIXELS: int = 1 << 27
+## Pixels per strip in [method write_png] (RGBA8: 64 MB).
+const STRIP_PIXELS: int = 1 << 24
 ## Hex edges are grown by this many pixels so neighbours overlap instead of leaving seams
 ## (positions are rounded to whole pixels).
 const SEAM_OVERLAP: float = 0.5
 
 ## Placeholder colour for terrain IDs the registry doesn't know (as on screen).
 var missing_color: Color = Color(1.0, 0.0, 1.0)
+## Pixels per strip (tests use small strips).
+var strip_pixels: int = STRIP_PIXELS
 ## Why the last [method render] returned null; empty otherwise.
 var last_error: String = ""
 
@@ -55,14 +66,17 @@ var _layers: Array[LayerSnapshot] = []
 var _sources: Dictionary[int, CellSource] = {}
 var _annotations: AnnotationPainter
 
-## Guards the members below, which are shared between threads.
-var _mutex := Mutex.new()
-var _cancelled: bool = false
-var _committed: bool = false
-var _writing: bool = false
+var _progress := JobProgress.new()
+## Share of the job each strip and each row of hexes is, for [member _progress].
+var _strip: int = 0
+var _strip_count: int = 1
 var _rows_done: int = 0
-var _rows_total: int = 1
+var _rows_per_strip: int = 1
 
+## (code, placement) key -> stamp.
+var _stamps: Dictionary[int, Stamp] = {}
+## How far stamps reach above and below their hex centre, in output pixels.
+var _reach: float = 0.0
 var _box_size: Vector2i
 var _box_center: Vector2
 var _fill_mask: PackedByteArray
@@ -113,19 +127,39 @@ static func is_size_allowed(size: Vector2i) -> bool:
 	return size.x <= MAX_SIDE and size.y <= MAX_SIDE and size.x * size.y <= MAX_PIXELS
 
 
-## Returns the largest scale whose output (with [param margin]) is within the limits.
+## Returns true if [param size] is within [constant MAX_IMAGE_SIDE] and
+## [constant MAX_IMAGE_PIXELS]: small enough for [method render] and for most programs.
+static func is_image_size(size: Vector2i) -> bool:
+	return size.x <= MAX_IMAGE_SIDE and size.y <= MAX_IMAGE_SIDE and size.x * size.y <= MAX_IMAGE_PIXELS
+
+
+## Returns the largest scale whose PNG file (with [param margin]) is within the limits.
 static func max_scale(map: MapData, margin: int = 0) -> float:
+	return _fitting_scale(map, margin, MAX_SIDE, MAX_PIXELS)
+
+
+## Returns the largest scale whose output (with [param margin]) passes [method is_image_size].
+static func max_image_scale(map: MapData, margin: int = 0) -> float:
+	return _fitting_scale(map, margin, MAX_IMAGE_SIDE, MAX_IMAGE_PIXELS)
+
+
+static func _fitting_scale(map: MapData, margin: int, max_side: int, max_pixels: int) -> float:
 	var bounds: Vector2 = map_bounds(map).size
-	var room: float = float(MAX_SIDE - margin * 2)
+	var room: float = float(max_side - margin * 2)
 	var by_side: float = minf(room / bounds.x, room / bounds.y)
-	var by_pixels: float = sqrt(float(MAX_PIXELS) / (bounds.x * bounds.y))
+	var by_pixels: float = sqrt(float(max_pixels) / (bounds.x * bounds.y))
 	# Shave a little off so rounding up never crosses a limit.
 	return minf(by_side, by_pixels) * 0.999
 
 
 ## Renders [param map]'s visible layers (bottom first), resolving terrains through
-## [param registry]. Returns null and sets [member last_error] if the image would be too large.
+## [param registry]. Returns null and sets [member last_error] if the image would be too large
+## for memory (see [method is_image_size]).
 func render(map: MapData, registry: TerrainRegistry, settings: Settings) -> Image:
+	var size: Vector2i = output_size(map, settings)
+	if not is_image_size(size):
+		last_error = _size_error(size, MAX_IMAGE_SIDE, MAX_IMAGE_PIXELS)
+		return null
 	return render_prepared() if prepare(map, registry, settings) else null
 
 
@@ -141,8 +175,7 @@ func prepare(map: MapData, registry: TerrainRegistry, settings: Settings) -> boo
 	last_error = ""
 	_size = output_size(map, settings)
 	if not is_size_allowed(_size):
-		last_error = "The image would be %d × %d px; the limit is %d px per side and %d megapixels. Lower the scale." % [
-			_size.x, _size.y, MAX_SIDE, MAX_PIXELS / 1_000_000]
+		last_error = _size_error(_size, MAX_SIDE, MAX_PIXELS)
 		return false
 	_settings = settings
 	_layout = HexLayout.new(map.layout.orientation, map.layout.hex_size, map.layout.origin)
@@ -161,33 +194,19 @@ func prepare(map: MapData, registry: TerrainRegistry, settings: Settings) -> boo
 	if settings.show_annotations:
 		_annotations = AnnotationPainter.new()
 		_annotations.prepare(map, settings.scale, _origin)
-	_rows_done = 0
-	_rows_total = maxi(passes * _grid_size.y, 1)
+	_rows_per_strip = maxi(passes * _grid_size.y, 1)
+	_stamps.clear()
+	_build_masks(_layout, settings.scale)
+	_reach = _stamp_reach()
 	return true
 
 
-## Renders what [method prepare] copied. Returns null if cancelled. Any thread.
+## Renders what [method prepare] copied. Returns null if cancelled. Any thread. The size must
+## pass [method is_image_size].
 func render_prepared() -> Image:
-	var image := Image.create_empty(_size.x, _size.y, false, Image.FORMAT_RGBA8)
-	image.fill(_settings.background)
-	_build_masks(_layout, _settings.scale)
-	# (code, placement) key -> stamp.
-	var stamps: Dictionary[int, Stamp] = {}
-	for object_pass: bool in [false, true]:
-		for layer: LayerSnapshot in _layers:
-			if not (layer.has_objects if object_pass else layer.has_terrain):
-				continue
-			if not _blend_layer(image, layer.codes, object_pass, stamps):
-				return null
-	if _settings.show_grid:
-		var grid_stamp: Image = _solid_stamp(_settings.grid_color, _grid_mask)
-		var drawn: bool = _each_hex(func(_index: int, dst: Vector2i, _hex: Vector2i) -> void:
-			image.blend_rect(grid_stamp, Rect2i(Vector2i.ZERO, _box_size), dst))
-		if not drawn:
-			return null
-	if _annotations != null and not _annotations.blend(image, is_cancelled):
-		return null
-	return image
+	_strip = 0
+	_strip_count = 1
+	return _render_strip(0, _size.y)
 
 
 ## Renders what [method prepare] copied and writes it to [param path], through a temporary
@@ -196,13 +215,9 @@ func render_prepared() -> Image:
 func write_png(path: String) -> String:
 	if not DirAccess.dir_exists_absolute(path.get_base_dir()):
 		return "Could not write \"%s\": the folder does not exist." % path
-	var image: Image = render_prepared()
-	if image == null:
-		return ""
-	_set_writing(true)
 	var temp_path: String = path + ".tmp"
-	var error: Error = image.save_png(temp_path)
-	if error == OK and _commit():
+	var error: Error = _write_strips(temp_path)
+	if error == OK and _progress.finish():
 		error = DirAccess.rename_absolute(temp_path, path)
 		if error == OK:
 			return ""
@@ -215,58 +230,83 @@ func write_png(path: String) -> String:
 
 ## Asks a running export to stop soon. No effect once the finished file is being put in place.
 func cancel() -> void:
-	_mutex.lock()
-	_cancelled = not _committed
-	_mutex.unlock()
+	_progress.cancel()
 
 
 ## Returns true if [method cancel] stopped (or will stop) the export.
 func is_cancelled() -> bool:
-	_mutex.lock()
-	var result: bool = _cancelled
-	_mutex.unlock()
-	return result
+	return _progress.is_cancelled()
 
 
-## Returns how much has been rendered (0–1). Writing the PNG file comes after 1.
+## Returns how much is done (0–1).
 func progress() -> float:
-	_mutex.lock()
-	var result: float = float(_rows_done) / _rows_total
-	_mutex.unlock()
-	return result
+	return _progress.ratio()
 
 
-## Returns true once rendering is done and the PNG file is being written.
-func is_writing() -> bool:
-	_mutex.lock()
-	var result: bool = _writing
-	_mutex.unlock()
-	return result
+## Writes the image to [param path] strip by strip. Stops early, returning OK, if cancelled.
+func _write_strips(path: String) -> Error:
+	var rows: int = clampi(strip_pixels / _size.x, 1, _size.y)
+	_strip_count = ceili(float(_size.y) / rows)
+	var writer := PngStripWriter.new()
+	var error: Error = writer.open(path, _size, _settings.background.a >= 1.0)
+	_strip = 0
+	while error == OK and _strip < _strip_count:
+		var top: int = _strip * rows
+		var image: Image = _render_strip(top, mini(rows, _size.y - top))
+		if image == null:
+			writer.close()
+			return OK
+		error = writer.write_strip(image)
+		_strip += 1
+	if error == OK:
+		return writer.finish()
+	writer.close()
+	return error
 
 
-func _set_writing(value: bool) -> void:
-	_mutex.lock()
-	_writing = value
-	_mutex.unlock()
+## Renders [param height] rows of output pixels from row [param top]. Returns null if cancelled.
+func _render_strip(top: int, height: int) -> Image:
+	_rows_done = 0
+	var image := Image.create_empty(_size.x, height, false, Image.FORMAT_RGBA8)
+	image.fill(_settings.background)
+	for object_pass: bool in [false, true]:
+		for layer: LayerSnapshot in _layers:
+			if not (layer.has_objects if object_pass else layer.has_terrain):
+				continue
+			if not _blend_layer(image, top, layer.codes, object_pass):
+				return null
+	if _settings.show_grid:
+		var grid_stamp: Image = _solid_stamp(_settings.grid_color, _grid_mask)
+		var drawn: bool = _each_hex(top, height, func(_index: int, dst: Vector2i, _hex: Vector2i) -> void:
+			image.blend_rect(grid_stamp, Rect2i(Vector2i.ZERO, _box_size), dst))
+		if not drawn:
+			return null
+	if _annotations != null and not _annotations.blend(image, is_cancelled, top):
+		return null
+	return image
 
 
-## Decides between cancelling and finishing: returns false if cancelled, else rules out a
-## later [method cancel].
-func _commit() -> bool:
-	_mutex.lock()
-	_committed = not _cancelled
-	var result: bool = _committed
-	_mutex.unlock()
-	return result
-
-
-## Counts one finished row. Returns false if the export was cancelled.
+## Counts one finished row of hexes. Returns false if the export was cancelled.
 func _advance() -> bool:
-	_mutex.lock()
 	_rows_done += 1
-	var result: bool = not _cancelled
-	_mutex.unlock()
-	return result
+	return _progress.report((_strip + float(_rows_done) / _rows_per_strip) / _strip_count)
+
+
+static func _size_error(size: Vector2i, max_side: int, max_pixels: int) -> String:
+	return "The image would be %d × %d px; the limit is %d px per side and %d megapixels. Lower the scale." % [
+		size.x, size.y, max_side, max_pixels / 1_000_000]
+
+
+## Returns how far any stamp can reach above or below its hex centre, in output pixels.
+func _stamp_reach() -> float:
+	var reach: float = _box_center.y
+	for code: int in _sources:
+		if _sources[code].is_object():
+			var definition: TerrainDefinition = _sources[code].definition
+			# Half the diagonal covers every rotation.
+			reach = maxf(reach, _scale * (
+				absf(definition.sprite_offset.y) * _hex_size.y + definition.sprite_scale * _hex_size.length()))
+	return reach + 2.0  # positions and stamp sizes are rounded
 
 
 ## Copies [param layer]'s codes and adds the sources of the codes it uses.
@@ -296,9 +336,9 @@ func _snapshot_layer(layer: MapLayer, registry: TerrainRegistry) -> LayerSnapsho
 	return snapshot
 
 
-## Blends one layer's terrain or object cells. Returns false if cancelled.
-func _blend_layer(image: Image, codes: PackedInt32Array, object_pass: bool, stamps: Dictionary[int, Stamp]) -> bool:
-	return _each_hex(func(index: int, dst: Vector2i, offset_hex: Vector2i) -> void:
+## Blends one layer's terrain or object cells into the strip starting at row [param top]. Returns false if cancelled.
+func _blend_layer(image: Image, top: int, codes: PackedInt32Array, object_pass: bool) -> bool:
+	return _each_hex(top, image.get_height(), func(index: int, dst: Vector2i, offset_hex: Vector2i) -> void:
 		var code: int = codes[index]
 		if code == MapCell.EMPTY:
 			return
@@ -310,27 +350,39 @@ func _blend_layer(image: Image, codes: PackedInt32Array, object_pass: bool, stam
 		if definition != null and (definition.random_flip or definition.random_rotation):
 			placement = definition.placement_index(HexCoordinates.even_r_to_axial(offset_hex))
 		var key: int = code * 16 + placement
-		var stamp: Stamp = stamps.get(key)
+		var stamp: Stamp = _stamps.get(key)
 		if stamp == null:
 			stamp = _make_stamp(source, placement)
-			stamps[key] = stamp
+			_stamps[key] = stamp
 		image.blend_rect(stamp.image, Rect2i(Vector2i.ZERO, stamp.image.get_size()), dst + stamp.offset))
 
 
-## Calls [param visit] with (grid index, top-left output pixel of the hex box, even-r offset
-## coordinates) for every hex. Returns false if cancelled (checked after each row).
-## Even-r centres are linear along a row, so each row needs one conversion.
-func _each_hex(visit: Callable) -> bool:
+## Calls [param visit] with (grid index, top-left pixel of the hex box within the strip, even-r
+## offset coordinates) for every hex whose stamp can touch the strip of [param height] pixel
+## rows from [param top]. Returns false if cancelled (checked after each row).
+## Even-r centres are linear along a row, so each row needs one conversion. A hex's pixel
+## doesn't depend on the strip, so strips join exactly.
+func _each_hex(top: int, height: int, visit: Callable) -> bool:
 	var scale: float = _settings.scale
 	var step: Vector2 = (_layout.hex_to_pixel(Vector2i(1, 0)) - _layout.hex_to_pixel(Vector2i.ZERO)) * scale
-	var index: int = 0
+	var step_x: float = step.x
+	var step_y: float = step.y  # above 0 for flat-top, whose even-r rows slant down
+	var min_y: float = top - _reach
+	var max_y: float = top + height + _reach
 	for row: int in _grid_size.y:
 		var center: Vector2 = _origin + _layout.hex_to_pixel(HexCoordinates.even_r_to_axial(Vector2i(0, row))) * scale
-		var corner: Vector2 = center - _box_center
-		for col: int in _grid_size.x:
-			visit.call(index, Vector2i(roundi(corner.x), roundi(corner.y)), Vector2i(col, row))
-			corner += step
-			index += 1
+		var first: int = 0
+		var last: int = _grid_size.x - 1
+		if step_y > 0.0:
+			first = maxi(first, ceili((min_y - center.y) / step_y))
+			last = mini(last, floori((max_y - center.y) / step_y))
+		elif center.y < min_y or center.y > max_y:
+			last = -1
+		var x: float = center.x - _box_center.x
+		var y: float = center.y - _box_center.y
+		for col: int in range(first, last + 1):
+			visit.call(row * _grid_size.x + col,
+				Vector2i(roundi(x + step_x * col), roundi(y + step_y * col) - top), Vector2i(col, row))
 		if not _advance():
 			return false
 	return true

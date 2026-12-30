@@ -454,6 +454,23 @@
     Cancelling takes effect between generator passes (≈ 1 s at that size).
 - [ ] Step 3c manual check (Windows): preview a large map, Stop, change settings while it runs,
   close the dialog while it runs, apply.
+- [x] Step 3d: PNG export in strips, 380 tests green
+  - Limits are now 65536 px per side and 4295 megapixels (were 16384 px and 134 megapixels).
+    `MapImageRenderer.write_png()` renders strips of 16 megapixels, visiting only the hexes that
+    can touch each strip (`_stamp_reach()`), and appends them to one file, so memory use doesn't
+    grow with the image. Pixels don't depend on the strip size (tested in both orientations).
+  - `PngStripWriter` (`scripts/rendering/`): streams a PNG with `StreamPeerGZIP`; checksums come
+    from the engine's gzip. Rows are unfiltered: files were 28 % smaller to 18 % larger than before
+    in our samples. Opaque images are now saved without an alpha channel. Feed the compressor
+    exact 1 MiB pieces: `StreamPeerGZIP.finish()` fails if the rest doesn't fit its buffer.
+  - `render()` still returns one `Image` and keeps the old limits (`is_image_size()`). The export
+    dialog starts at a scale within them and notes when an image is larger, because many
+    programs can't open such files.
+  - The separate "writing" phase is gone: `ProgressDialog.show_busy()` and
+    `MapImageRenderer.is_writing()` were removed. `JobProgress.finish()` rules out a late cancel.
+  - Checked with a separate decoder (Python zlib) up to 427 megapixels, which took 40 s.
+- [ ] Step 3d manual check (Windows): export a large map above 16384 px and open it in an image
+  viewer; cancel one.
 
 ## Known issues
 - Annotations can't be dragged to
@@ -474,7 +491,8 @@
   later app version, or with a different terrain/biome library, every changed hex counts as
   a manual edit and is kept (nothing is lost, but less gets regenerated). Generating only
   inside a selection is not supported yet.
-- PNG export takes over 10 s for very large maps (in the background). Images above 16384 px per side need tiled PNG writing (Milestone 5).
+- PNG export of very large images takes minutes (in the background; about 0.1 s per megapixel).
+  Images above 65536 px per side or 4295 megapixels are refused.
 - Undoing back to the saved state still counts as unsaved (dirty is not tied to the undo
   stack). Undo history is cleared when a map is opened or created.
 - Map settings panel limits are 1–1000 hexes and 4–256 px; files may hold larger values

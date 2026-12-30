@@ -35,7 +35,6 @@ func _init() -> void:
 func open(window_title: String, message: String) -> void:
 	title = window_title
 	_label.text = message
-	_bar.indeterminate = false
 	_bar.value = 0.0
 	_is_open = true
 	_is_cancelling = false
@@ -46,15 +45,6 @@ func open(window_title: String, message: String) -> void:
 ## Sets the bar to [param ratio] (0–1).
 func show_progress(ratio: float) -> void:
 	_bar.value = ratio
-
-
-## Shows [param message] and a bar without a value, for a step of unknown length.
-func show_busy(message: String) -> void:
-	if _bar.indeterminate:
-		return
-	_bar.indeterminate = true
-	if not _is_cancelling:
-		_label.text = message
 
 
 ## Hides the window: the job has ended.

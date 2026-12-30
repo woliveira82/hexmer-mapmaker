@@ -76,8 +76,10 @@ func test_output_size_follows_map_bounds_scale_and_margin() -> void:
 func test_too_large_images_are_refused_and_max_scale_fits() -> void:
 	var map := _map(1000, 1000)
 	var renderer := MapImageRenderer.new()
-	assert_null(renderer.render(map, _registry, _settings(1.0)))
+	assert_null(renderer.render(map, _registry, _settings(1.0)), "too large for one image")
 	assert_string_contains(renderer.last_error, "Lower the scale")
+	assert_true(MapImageRenderer.is_image_size(MapImageRenderer.output_size(map, _settings(MapImageRenderer.max_image_scale(map)))))
+	assert_ne(renderer.export_png(map, _registry, _settings(10.0), PNG_PATH), "", "too large for a file")
 	var fitted := _settings(MapImageRenderer.max_scale(map))
 	assert_true(MapImageRenderer.is_size_allowed(MapImageRenderer.output_size(map, fitted)))
 	assert_false(MapImageRenderer.is_size_allowed(MapImageRenderer.output_size(map, _settings(fitted.scale * 1.01))))
@@ -241,3 +243,84 @@ func test_cancel_after_the_file_is_written_has_no_effect() -> void:
 	renderer.cancel()
 	assert_false(renderer.is_cancelled())
 	assert_true(FileAccess.file_exists(PNG_PATH))
+
+
+# --- Strips ---------------------------------------------------------------------------------
+
+## A map with everything that can cross a strip edge: terrain, big shifted and rotated
+## objects, grid, labels and markers.
+func _busy_map(orientation: HexLayout.HexOrientation) -> MapData:
+	var tower := TerrainDefinition.new()
+	tower.id = &"tower"
+	tower.kind = TerrainDefinition.Kind.OBJECT
+	tower.sprite_scale = TerrainDefinition.MAX_SPRITE_SCALE
+	tower.sprite_offset = Vector2(0.5, -1.0)
+	tower.random_rotation = true
+	var sprite := Image.create_empty(16, 16, false, Image.FORMAT_RGBA8)
+	sprite.fill(Color(0.1, 0.8, 0.3, 0.6))
+	sprite.fill_rect(Rect2i(0, 0, 16, 3), Color.WHITE)
+	tower.variants = [ImageTexture.create_from_image(sprite)] as Array[Texture2D]
+	_registry.register(tower)
+	var map := _map(9, 8, orientation)
+	map.fill_layer(map.get_layers()[0].id, MapCell.new(&"red"))
+	for hex: Vector2i in [Vector2i(1, 1), Vector2i(4, 3), Vector2i(2, 6)]:
+		map.set_cell(map.get_layers()[1].id, hex, MapCell.new(&"tower"))
+	map.set_annotation(map.get_layers()[1].id, Vector2i(3, 4), MapAnnotation.new("Ab", MapAnnotation.Marker.STAR, BLUE, 3.0))
+	return map
+
+
+func test_strips_join_into_the_same_image() -> void:
+	for orientation: HexLayout.HexOrientation in ORIENTATIONS:
+		var map := _busy_map(orientation)
+		for transparent: bool in [false, true]:
+			var settings := _settings(1.7, transparent)
+			settings.show_grid = true
+			settings.margin = 3
+			var expected: Image = MapImageRenderer.new().render(map, _registry, settings)
+			for rows: int in [1, 7, 50]:
+				var renderer := MapImageRenderer.new()
+				renderer.strip_pixels = expected.get_width() * rows
+				assert_eq(renderer.export_png(map, _registry, settings, PNG_PATH), "")
+				var loaded := Image.load_from_file(PNG_PATH)
+				assert_eq(loaded.detect_alpha() != Image.ALPHA_NONE, transparent, "alpha only when transparent")
+				loaded.convert(Image.FORMAT_RGBA8)
+				assert_eq(loaded.get_size(), expected.get_size())
+				assert_true(loaded.get_data() == expected.get_data(),
+					"orientation %d, transparent %s, %d rows per strip" % [orientation, transparent, rows])
+
+
+func test_images_wider_than_the_image_limit_can_be_written() -> void:
+	var map := _map(1000, 1)
+	map.fill_layer(map.get_layers()[0].id, MapCell.new(&"red"))
+	map.set_cell(map.get_layers()[1].id, Vector2i(999, 0), MapCell.new(&"blue"))
+	var settings := _settings(1.0, false)
+	assert_false(MapImageRenderer.is_image_size(MapImageRenderer.output_size(map, settings)))
+	assert_eq(MapImageRenderer.new().export_png(map, _registry, settings, PNG_PATH), "")
+	var loaded := Image.load_from_file(PNG_PATH)
+	assert_eq(loaded.get_size(), MapImageRenderer.output_size(map, settings))
+	_assert_color(_color_at(loaded, map, settings, map.layout.hex_to_pixel(Vector2i(998, 0))), RED, "last but one")
+	_assert_color(_color_at(loaded, map, settings, map.layout.hex_to_pixel(Vector2i(999, 0))), BLUE, "last hex")
+
+
+func test_crc32_matches_the_standard_check_value() -> void:
+	assert_eq(PngStripWriter.crc32("123456789".to_ascii_buffer()), 0xCBF43926)
+
+
+func test_strip_writer_with_incompressible_images() -> void:
+	# Noise doesn't compress: the worst case for the compressor's buffers. Sizes are below, at
+	# and above PngStripWriter.FEED_BYTES (1 MiB; a row is 1024 bytes).
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for height: int in [1, 1023, 1024, 1025, 2500]:
+		var bytes := PackedByteArray()
+		bytes.resize(341 * 3 * height)
+		for i: int in range(0, bytes.size() - 3, 4):
+			bytes.encode_u32(i, rng.randi())
+		var image := Image.create_from_data(341, height, false, Image.FORMAT_RGB8, bytes)
+		var writer := PngStripWriter.new()
+		assert_eq(writer.open(PNG_PATH, image.get_size(), true), OK)
+		for top: int in range(0, height, 600):
+			assert_eq(writer.write_strip(image.get_region(Rect2i(0, top, 341, mini(600, height - top)))), OK)
+		assert_eq(writer.finish(), OK)
+		var loaded := Image.load_from_file(PNG_PATH)
+		assert_true(loaded != null and loaded.get_data() == bytes, "%d rows" % height)

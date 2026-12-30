@@ -71,9 +71,13 @@ func test_large_maps_start_at_the_largest_allowed_scale() -> void:
 	_main.call("show_export_dialog")
 	assert_lt(_dialog.get_settings().scale, 1.0)
 	assert_true(MapImageRenderer.is_size_allowed(_dialog.get_output_size()))
+	assert_true(MapImageRenderer.is_image_size(_dialog.get_output_size()), "a size most programs can open")
+	assert_does_not_have(_dialog.get("_size_label").text.split("\n"), ExportDialog.LARGE_IMAGE_NOTE)
 	_dialog.set_options(100.0, false, false)
+	assert_false(_dialog.get_ok_button().disabled, "larger files are allowed, with a note")
+	assert_has(_dialog.get("_size_label").text.split("\n"), ExportDialog.LARGE_IMAGE_NOTE)
+	_dialog.set_options(200.0, false, false)
 	assert_true(_dialog.get_ok_button().disabled, "too-large sizes can't be exported")
-
 
 func test_export_writes_the_png_and_reports_it() -> void:
 	_main.call("show_export_dialog")

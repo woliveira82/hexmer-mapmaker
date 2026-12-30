@@ -6,12 +6,13 @@ extends RefCounted
 var _mutex := Mutex.new()
 var _ratio: float = 0.0
 var _cancelled: bool = false
+var _finished: bool = false
 
 
-## Asks the job to stop at its next check.
+## Asks the job to stop at its next check. No effect after [method finish].
 func cancel() -> void:
 	_mutex.lock()
-	_cancelled = true
+	_cancelled = not _finished
 	_mutex.unlock()
 
 
@@ -19,6 +20,16 @@ func cancel() -> void:
 func is_cancelled() -> bool:
 	_mutex.lock()
 	var result: bool = _cancelled
+	_mutex.unlock()
+	return result
+
+
+## Decides between cancelling and finishing, for jobs with a last step that must not be
+## interrupted: returns false if cancelled, else rules out a later [method cancel].
+func finish() -> bool:
+	_mutex.lock()
+	_finished = not _cancelled
+	var result: bool = _finished
 	_mutex.unlock()
 	return result
 

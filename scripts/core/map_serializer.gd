@@ -47,7 +47,13 @@ class LoadResult:
 ## Returns [param map] as a JSON-compatible Dictionary. [param editor_state] (camera,
 ## preferences) is stored alongside it unchanged. Sprite pack paths are written relative to
 ## folder [param project_dir] when given and possible. The same map always gives the same output.
-static func to_dict(map: MapData, editor_state: Dictionary = {}, project_dir: String = "") -> Dictionary:
+## On a thread, pass a [method MapData.snapshot] and the [method MapCell.terrain_ids] copied
+## on the main thread as [param cell_terrains].
+static func to_dict(
+		map: MapData, editor_state: Dictionary = {}, project_dir: String = "",
+		cell_terrains: Array[StringName] = []) -> Dictionary:
+	if cell_terrains.is_empty():
+		cell_terrains = MapCell.terrain_ids()
 	var terrain_ids: Array[String] = []
 	var file_indexes: Dictionary[int, int] = {}  # runtime terrain index -> file index
 	var layers: Array[Dictionary] = []
@@ -57,7 +63,7 @@ static func to_dict(map: MapData, editor_state: Dictionary = {}, project_dir: St
 			"name": layer.name,
 			"visible": layer.visible,
 			"locked": layer.locked,
-			"rows": _encode_rows(layer, map.grid, terrain_ids, file_indexes),
+			"rows": _encode_rows(layer, map.grid, cell_terrains, terrain_ids, file_indexes),
 		}
 		if layer.annotation_count() > 0:
 			entry["annotations"] = _encode_annotations(layer, map.grid)
@@ -88,23 +94,36 @@ static func to_dict(map: MapData, editor_state: Dictionary = {}, project_dir: St
 
 
 ## Returns [param map] as JSON text (tab-indented; one line per cell row).
-static func to_json(map: MapData, editor_state: Dictionary = {}, project_dir: String = "") -> String:
-	return JSON.stringify(to_dict(map, editor_state, project_dir), "\t", false)
+## See [method to_dict] for the parameters.
+static func to_json(
+		map: MapData, editor_state: Dictionary = {}, project_dir: String = "",
+		cell_terrains: Array[StringName] = []) -> String:
+	return JSON.stringify(to_dict(map, editor_state, project_dir, cell_terrains), "\t", false)
 
 
 ## Writes [param map] to [param path]. Writes a temporary file first and then replaces the
 ## target, so a failed save never corrupts an existing file. Returns "" or an error message.
-static func save_file(path: String, map: MapData, editor_state: Dictionary = {}) -> String:
+## On a thread, see [method to_dict] for [param cell_terrains]; cancelling [param progress]
+## leaves the target as it was (and returns "").
+static func save_file(
+		path: String, map: MapData, editor_state: Dictionary = {},
+		cell_terrains: Array[StringName] = [], progress: JobProgress = null) -> String:
+	var text: String = to_json(map, editor_state, path.get_base_dir(), cell_terrains)
+	if progress != null and progress.is_cancelled():
+		return ""
 	var temp_path: String = path + ".tmp"
 	var file := FileAccess.open(temp_path, FileAccess.WRITE)
 	if file == null:
 		return "Could not write \"%s\": %s" % [path, error_string(FileAccess.get_open_error())]
-	file.store_string(to_json(map, editor_state, path.get_base_dir()))
+	file.store_string(text)
 	var write_error: Error = file.get_error()
 	file.close()
 	if write_error != OK:
 		DirAccess.remove_absolute(temp_path)
 		return "Could not write \"%s\": %s" % [path, error_string(write_error)]
+	if progress != null and not progress.finish():
+		DirAccess.remove_absolute(temp_path)
+		return ""
 	var rename_error: Error = DirAccess.rename_absolute(temp_path, path)
 	if rename_error != OK:
 		DirAccess.remove_absolute(temp_path)
@@ -295,7 +314,7 @@ static func _read_layers(
 ## Encodes a layer as one string per row of run-length tokens "count:terrain:variant"
 ## (terrain 0 = empty; others index [param terrain_ids] from 1), registering new terrains.
 static func _encode_rows(
-		layer: MapLayer, grid: HexGrid, terrain_ids: Array[String],
+		layer: MapLayer, grid: HexGrid, cell_terrains: Array[StringName], terrain_ids: Array[String],
 		file_indexes: Dictionary[int, int]) -> Array[String]:
 	var rows: Array[String] = []
 	var width: int = grid.width
@@ -315,22 +334,23 @@ static func _encode_rows(
 			if code == run_code:
 				run += 1
 			else:
-				tokens.append(_token(run, run_code, terrain_ids, file_indexes))
+				tokens.append(_token(run, run_code, cell_terrains, terrain_ids, file_indexes))
 				run_code = code
 				run = 1
-		tokens.append(_token(run, run_code, terrain_ids, file_indexes))
+		tokens.append(_token(run, run_code, cell_terrains, terrain_ids, file_indexes))
 		rows.append(" ".join(tokens))
 	return rows
 
 
 static func _token(
-		run: int, code: int, terrain_ids: Array[String], file_indexes: Dictionary[int, int]) -> String:
+		run: int, code: int, cell_terrains: Array[StringName], terrain_ids: Array[String],
+		file_indexes: Dictionary[int, int]) -> String:
 	if code == MapCell.EMPTY:
 		return "%d:0:0" % run
 	var runtime_index: int = code >> MapCell.VARIANT_BITS
 	var file_index: int = file_indexes.get(runtime_index, 0)
 	if file_index == 0:
-		terrain_ids.append(String(MapCell.decode(code).terrain_id))
+		terrain_ids.append(String(cell_terrains[runtime_index]))
 		file_index = terrain_ids.size()
 		file_indexes[runtime_index] = file_index
 	return "%d:%d:%d" % [run, file_index, code & MapCell.VARIANT_MASK]

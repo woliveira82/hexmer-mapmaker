@@ -1,22 +1,23 @@
 class_name TopBar
 extends PanelContainer
-## Top menu bar: the File menu (New / Open / Save / Save As / Import sprite pack / Sprite packs /
+## Top menu bar: the File menu (New / Open / Save / Save As / Recover / Import sprite pack / Sprite packs /
 ## Export PNG / Quit), the Map menu
 ## (Generate) and the document title. Menu shortcuts come from the InputMap actions in
-## [constant ITEM_ACTIONS] / [constant MAP_ITEM_ACTIONS]; the menu buttons handle them, so they
+## [constant ITEM_ACTIONS] / [constant MAP_ITEM_ACTIONS] (items not listed there have none); the menu buttons handle them, so they
 ## work whenever the bar is visible.
 
 signal new_requested
 signal open_requested
 signal save_requested
 signal save_as_requested
+signal recover_requested
 signal export_png_requested
 signal import_sprite_pack_requested
 signal sprite_packs_requested
 signal quit_requested
 signal generate_requested
 
-enum FileItem { NEW, OPEN, SAVE, SAVE_AS, EXPORT_PNG, QUIT, IMPORT_SPRITE_PACK, SPRITE_PACKS }
+enum FileItem { NEW, OPEN, SAVE, SAVE_AS, EXPORT_PNG, QUIT, IMPORT_SPRITE_PACK, SPRITE_PACKS, RECOVER }
 enum MapItem { GENERATE }
 
 ## Items preceded by a separator.
@@ -27,6 +28,7 @@ const ITEM_LABELS: Dictionary[FileItem, String] = {
 	FileItem.OPEN: "Open…",
 	FileItem.SAVE: "Save",
 	FileItem.SAVE_AS: "Save As…",
+	FileItem.RECOVER: "Recover Unsaved Maps…",
 	FileItem.IMPORT_SPRITE_PACK: "Import Sprite Pack…",
 	FileItem.SPRITE_PACKS: "Sprite Packs…",
 	FileItem.EXPORT_PNG: "Export PNG…",
@@ -92,7 +94,7 @@ func _fill_menu(popup: PopupMenu, labels: Dictionary, actions: Dictionary, separ
 		if separated.has(item):
 			popup.add_separator()
 		popup.add_item(labels[item], item)
-		var action: StringName = actions[item]
+		var action: StringName = actions.get(item, &"")
 		if InputMap.has_action(action):
 			var shortcut := Shortcut.new()
 			shortcut.events = InputMap.action_get_events(action)
@@ -115,6 +117,8 @@ func press_item(item: int) -> void:
 			save_requested.emit()
 		FileItem.SAVE_AS:
 			save_as_requested.emit()
+		FileItem.RECOVER:
+			recover_requested.emit()
 		FileItem.IMPORT_SPRITE_PACK:
 			import_sprite_pack_requested.emit()
 		FileItem.SPRITE_PACKS:

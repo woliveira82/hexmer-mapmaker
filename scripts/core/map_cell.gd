@@ -69,6 +69,12 @@ static func terrain_id_at(index: int) -> StringName:
 	return _terrain_ids[index] if index > 0 and index < _terrain_ids.size() else &""
 
 
+## Returns a copy of the interned terrain IDs by index, for threads: the table itself may
+## grow at any time.
+static func terrain_ids() -> Array[StringName]:
+	return _terrain_ids.duplicate()
+
+
 ## Returns true if [param other] has the same content.
 func equals(other: MapCell) -> bool:
 	return other != null and other.terrain_id == terrain_id and other.variant == variant

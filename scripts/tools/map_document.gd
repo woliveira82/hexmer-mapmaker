@@ -13,6 +13,8 @@ var map: MapData
 ## Absolute path of the project file; empty for a map that was never saved.
 var path: String = ""
 var is_dirty: bool = false
+## Goes up with every change, so a copy of the map can be told to be out of date.
+var revision: int = 0
 
 
 ## Starts tracking [param p_map], saved at [param p_path] (empty = never saved), as clean.
@@ -29,6 +31,7 @@ func attach(p_map: MapData, p_path: String = "") -> void:
 	map.annotations_changed.connect(_on_annotations_changed)
 	path = p_path
 	is_dirty = false
+	revision += 1
 	changed.emit()
 
 
@@ -41,6 +44,7 @@ func mark_saved(saved_path: String) -> void:
 
 ## Marks the map as having unsaved changes.
 func mark_dirty() -> void:
+	revision += 1
 	if not is_dirty:
 		is_dirty = true
 		changed.emit()

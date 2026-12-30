@@ -489,8 +489,24 @@
   - The low-detail shader was compared with the map at every hex centre on a real renderer.
 - [ ] Step 4 manual check (Windows): new flat-top map: paint, fill, drag-select, generate, zoom
   out, export, save and reopen; open an old flat-top map.
+- [x] Step 5: autosave and crash recovery, 412 tests green
+  - `Autosave` (ui) writes a recovery copy to `user://autosave/` every 30 s if the map has changed
+    since the last one. It works on a thread from `MapData.snapshot()`; the project file is never
+    touched. Saving, replacing the map or quitting normally deletes the copy.
+  - `RecoveryStore` (tools): one copy per running editor plus a small info file, rewritten every
+    2 s. A copy whose info file is over 10 s old was left by a crash; copies of other open
+    editors are not offered.
+  - `RecoveryDialog` at the next start (or File → Recover Unsaved Maps…): Recover, Delete…,
+    Not now. A recovered map opens as unsaved changes of its project file, or untitled if that
+    file was saved again later.
+  - Checked in a real window: a killed editor's generated 1000 × 1000 map came back identical;
+    worst frame while autosaving 31 ms.
+- [ ] Step 5 manual check (Windows): edit, wait 30 s, end the app in Task Manager, start it again
+  and recover; also Not now, Delete…, and a normal quit (nothing offered afterwards).
 
 ## Known issues
+- Autosave: up to 30 s of work is lost in a crash. Restarting within 10 s of a crash, the offer
+  appears only after about 11 s. Stopping the app with the Godot editor's Stop button counts as a crash.
 - Annotations can't be dragged to
   another hex; delete and re-add instead. The Label tool on a hidden/locked active layer does
   nothing (same hint as painting: the status bar flag).

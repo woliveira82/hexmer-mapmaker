@@ -43,6 +43,8 @@ var _loaded_sources: Array[String] = []
 @onready var _generate_dialog: GenerateDialog = $GenerateDialog
 @onready var _pack_dialog: SpritePackDialog = $SpritePackDialog
 @onready var _annotation_dialog: AnnotationDialog = $AnnotationDialog
+@onready var _autosave: Autosave = $Autosave
+@onready var _recovery_dialog: RecoveryDialog = $RecoveryDialog
 
 
 func _ready() -> void:
@@ -71,6 +73,7 @@ func _ready() -> void:
 	_connect_files()
 	_show_map()
 	_files.document.attach(_map)
+	_connect_autosave()
 	if startup_report.has_problems():
 		_report_packs.call_deferred("Sprite packs", startup_report)
 
@@ -271,6 +274,55 @@ func _connect_files() -> void:
 	_export_dialog.export_finished.connect(_on_export_finished)
 	_top_bar.generate_requested.connect(show_generate_dialog)
 	_generate_dialog.apply_requested.connect(_on_generation_apply)
+
+
+func _connect_autosave() -> void:
+	_autosave.can_offer = func() -> bool: return not _is_window_open()
+	_autosave.recovery_found.connect(_show_recovery_dialog)
+	_autosave.failed.connect(func(error: String) -> void:
+		_files.show_message("Autosave isn't working", "Unsaved changes can't be recovered after a crash.\n%s" % error))
+	_recovery_dialog.recover_requested.connect(func(entry: RecoveryStore.Entry) -> void:
+		_files.guard(recover_map.bind(entry), "recovering another map"))
+	_recovery_dialog.delete_requested.connect(_autosave.get_store().remove)
+	_top_bar.recover_requested.connect(show_recovery_dialog)
+	_autosave.start(_files.document, get_editor_state)
+
+
+## Lists the maps left behind by a crash, or says that there are none.
+func show_recovery_dialog() -> void:
+	var entries: Array[RecoveryStore.Entry] = _autosave.get_store().find_abandoned()
+	if entries.is_empty():
+		_files.show_message("Recover unsaved maps", "There are no maps to recover.")
+	else:
+		_show_recovery_dialog(entries)
+
+
+## Opens the recovery copy [param entry] as unsaved changes of its project file, or as an
+## untitled map if that file was saved again since. Shows an error, keeping the copy, and
+## returns false if it can't be read.
+func recover_map(entry: RecoveryStore.Entry) -> bool:
+	var result: MapSerializer.LoadResult = MapSerializer.load_file(entry.map_path)
+	if not result.ok():
+		_files.show_message("Could not recover map", result.error)
+		return false
+	var is_outdated: bool = entry.is_older_than_original()
+	open_map(result.map, "" if is_outdated else entry.original_path, result.editor_state, result.terrain_ids)
+	_files.document.mark_dirty()
+	_autosave.adopt(entry)
+	if is_outdated:
+		_files.show_message("Recover unsaved maps", "\"%s\" was saved after this copy was made, so the copy is opened as a new map." \
+			% entry.original_path.get_file())
+	return true
+
+
+func _show_recovery_dialog(entries: Array[RecoveryStore.Entry]) -> void:
+	_controller.end_stroke()
+	_recovery_dialog.open_for(entries)
+
+
+## Returns true if a dialog or menu is open.
+func _is_window_open() -> bool:
+	return find_children("*", "Window", true, false).any(func(window: Window) -> bool: return window.visible)
 
 
 func _input(event: InputEvent) -> void:

@@ -16,6 +16,8 @@
 [ext_resource type="Script" uid="uid://1sb2lyt2du1d" path="res://scripts/ui/sprite_pack_dialog.gd" id="14_packs"]
 [ext_resource type="Script" uid="uid://bqy10l01gjbqo" path="res://scripts/rendering/annotation_renderer.gd" id="15_annotations"]
 [ext_resource type="Script" uid="uid://b5263smtmtuml" path="res://scripts/ui/annotation_dialog.gd" id="16_annotation_dialog"]
+[ext_resource type="Script" path="res://scripts/ui/autosave.gd" id="17_autosave"]
+[ext_resource type="Script" path="res://scripts/ui/recovery_dialog.gd" id="18_recovery"]
 
 [node name="Main" type="Node2D" unique_id=1211738723]
 script = ExtResource("1_main")
@@ -82,3 +84,9 @@ script = ExtResource("14_packs")
 
 [node name="AnnotationDialog" type="ConfirmationDialog" parent="." unique_id=18619092]
 script = ExtResource("16_annotation_dialog")
+
+[node name="Autosave" type="Node" parent="."]
+script = ExtResource("17_autosave")
+
+[node name="RecoveryDialog" type="ConfirmationDialog" parent="."]
+script = ExtResource("18_recovery")

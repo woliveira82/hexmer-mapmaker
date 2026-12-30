@@ -28,6 +28,17 @@ func _init(p_id: int, p_name: String, grid: HexGrid) -> void:
 	_codes.resize(grid.cell_count())
 
 
+## Returns an independent copy for [param grid], which must equal this layer's grid.
+func duplicate(grid: HexGrid) -> MapLayer:
+	var copy := MapLayer.new(id, name, grid)
+	copy.visible = visible
+	copy.locked = locked
+	copy._codes = _codes.duplicate()
+	copy._count = _count
+	copy._annotations = _annotations.duplicate()
+	return copy
+
+
 ## Returns the cell at [param hex], or null if it is empty or off the layer.
 func get_cell(hex: Vector2i) -> MapCell:
 	var index: int = _index_of(hex)

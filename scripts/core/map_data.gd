@@ -55,6 +55,21 @@ static func create_default(p_grid: HexGrid, p_layout: HexLayout) -> MapData:
 	return map
 
 
+## Returns an independent copy (without signal connections), e.g. to save on a thread while
+## this map is edited.
+func snapshot() -> MapData:
+	var copy := MapData.new(grid.duplicate(), HexLayout.new(layout.orientation, layout.hex_size, layout.origin))
+	copy.map_seed = map_seed
+	copy.metadata = metadata.duplicate(true)
+	copy.terrain_sources = terrain_sources.duplicate()
+	copy.sprite_packs = sprite_packs.duplicate()
+	copy.generation = generation.duplicate(true)
+	for layer: MapLayer in _layers:
+		copy.insert_layer(layer.duplicate(copy.grid))
+	copy._next_layer_id = _next_layer_id
+	return copy
+
+
 # --- Layers ---------------------------------------------------------------------------------
 
 ## Returns the layers, bottom first. The array is a copy; the layers are not.

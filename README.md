@@ -41,6 +41,9 @@ Your first map:
 
 New maps and exports go to the `maps/` folder by default. Git ignores its contents.
 
+Unsaved changes are copied to a recovery folder every 30 seconds. After a crash, the next start
+offers to recover them; you can also use **File → Recover Unsaved Maps…**.
+
 ## Controls
 
 | Action | Input |

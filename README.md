@@ -48,7 +48,7 @@ offers to recover them; you can also use **File → Recover Unsaved Maps…**.
 
 | Action | Input |
 |---|---|
-| Zoom | Mouse wheel |
+| Zoom | Mouse wheel, or Ctrl++ / Ctrl+- (hold to keep zooming) |
 | Pan | Middle-drag, or Space + left-drag |
 | Fit the map to the window | Home |
 | Select / Paint / Fill / Erase / Label tool | S / B / G / E / T |

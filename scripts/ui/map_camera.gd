@@ -1,6 +1,6 @@
 class_name MapCamera
 extends Camera2D
-## Editor camera: wheel zoom toward the cursor, drag to pan, fit to the map.
+## Editor camera: wheel zoom toward the cursor, keyboard zoom about the view centre, drag to pan, fit to the map.
 ## All bindings come from InputMap actions defined in project.godot.
 
 ## Emitted whenever the zoom or position changes.
@@ -15,7 +15,7 @@ const ACTION_FIT: StringName = &"camera_fit"
 
 @export var min_zoom: float = 0.01
 @export var max_zoom: float = 8.0
-## Zoom multiplier per wheel notch.
+## Zoom multiplier per wheel notch or key press.
 @export var zoom_step: float = 1.15
 ## Fraction of the viewport the map fills after [method fit_to_map].
 @export var fit_margin: float = 0.95
@@ -82,6 +82,20 @@ func fit_rect(rect: Rect2, view_size: Vector2) -> void:
 ## Fits [member map_rect] into the current viewport.
 func fit_to_map() -> void:
 	fit_rect(map_rect, get_viewport_rect().size)
+
+
+## Zoom keys are taken before the panels see them: a focused text field would type the "+" or
+## "-" instead. Echo events are allowed so that holding a key keeps zooming.
+func _input(event: InputEvent) -> void:
+	if not event is InputEventKey:
+		return
+	if event.is_action_pressed(ACTION_ZOOM_IN, true):
+		zoom_by(zoom_step)
+	elif event.is_action_pressed(ACTION_ZOOM_OUT, true):
+		zoom_by(1.0 / zoom_step)
+	else:
+		return
+	get_viewport().set_input_as_handled()
 
 
 func _unhandled_input(event: InputEvent) -> void:

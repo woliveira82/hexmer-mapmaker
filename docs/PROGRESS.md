@@ -503,6 +503,8 @@
     worst frame while autosaving 31 ms.
 - [ ] Step 5 manual check (Windows): edit, wait 30 s, end the app in Task Manager, start it again
   and recover; also Not now, Delete…, and a normal quit (nothing offered afterwards).
+- [x] Keyboard zoom, 415 tests green: Ctrl++ / Ctrl+- (main keys and numpad; Ctrl+= too, so Shift
+  isn't needed) zoom about the view centre by one wheel notch; holding the keys repeats.
 
 ## Known issues
 - Autosave: up to 30 s of work is lost in a crash. Restarting within 10 s of a crash, the offer

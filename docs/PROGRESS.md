@@ -505,8 +505,19 @@
   and recover; also Not now, Delete…, and a normal quit (nothing offered afterwards).
 - [x] Keyboard zoom, 415 tests green: Ctrl++ / Ctrl+- (main keys and numpad; Ctrl+= too, so Shift
   isn't needed) zoom about the view centre by one wheel notch; holding the keys repeats.
+- [x] Step 6: Windows build, version 1.0.0 (`config/version` in `project.godot`)
+  - `tools/build_windows.sh` makes `export/Hexmer-<version>-windows.zip` (git-ignored): one
+    `Hexmer.exe` with the data inside, the license, and the notices of Godot and its libraries.
+  - It exports a clean copy without git-ignored files and fails if an unexpected file is packed.
+    Exporting from the Godot editor would also pack PNGs lying in the project folder.
+  - Checked on Windows 10 with a self-checking build of the same code, in a folder with a space
+    and accents: terrains, sprites, biomes, `maps/` next to the app, autosave, save / open,
+    sprite pack import, PNG export, zoomed-out drawing.
+- [ ] Step 6 manual check (Windows): unzip `export/Hexmer-1.0.0-windows.zip`, start the app and use
+  it as usual (menus, file dialogs, paint, generate, export, quit).
 
 ## Known issues
+- The Windows app isn't signed, so SmartScreen may warn about an unknown publisher.
 - Autosave: up to 30 s of work is lost in a crash. Restarting within 10 s of a crash, the offer
   appears only after about 11 s. Stopping the app with the Godot editor's Stop button counts as a crash.
 - Annotations can't be dragged to

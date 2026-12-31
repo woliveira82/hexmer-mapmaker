@@ -111,6 +111,15 @@ godot --headless --path . -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit
 GUT skips test scripts that fail to parse and still reports success, so check the output for
 `SCRIPT ERROR` too.
 
+To build the Windows app on Linux or WSL, install Godot's export templates and run:
+
+```sh
+tools/build_windows.sh
+```
+
+It writes `export/Hexmer-<version>-windows.zip`; the version is `config/version` in
+`project.godot`.
+
 More documentation:
 
 - [Product specification](docs/SPEC.md)
